@@ -1,0 +1,106 @@
+# sample-agentcore-china-regions-memory
+
+English | [简体中文](README.zh-CN.md)
+
+Memory for **Amazon Bedrock AgentCore** in the AWS China Regions (Ningxia `cn-northwest-1` / Beijing `cn-north-1`).
+
+AgentCore in the China Regions offers Runtime, Gateway, Identity, Code Interpreter, Browser and Observability, but not Memory. This repository deploys a Memory service into your own account that is wire-compatible with the AgentCore Memory API: short-term memory plus long-term memory with the semantic, userPreference, summary and episodic (with reflection) strategies. On the agent side you install one Python package (`sdk/`) and set one environment variable; your Memory code stays unchanged.
+
+## Disclaimer
+
+This is sample code for demonstration and learning purposes. It is not intended for production use without review, testing and hardening by you. You are responsible for evaluating it against your own security, compliance, availability and cost requirements before using it with real data, and for the AWS resources it creates in your account (Aurora, ECS Fargate, ALB, NAT gateways and so on are billed while they exist).
+
+## Why this project
+
+AgentCore in the China Regions offers Runtime, Gateway, Identity, Code Interpreter, Browser and Observability, but not Memory. This project runs in your own account and **implements the AgentCore Memory API itself**. Long-term memory is built on the open-source [mem0](https://github.com/mem0ai/mem0) and Aurora PostgreSQL (pgvector), so agents written for the global Regions can use Memory in the China Regions as they are.
+
+### 1. Compatible with the global API: small changes to move here, small changes to move back
+
+- **All 21 Memory APIs**:
+  - Control plane (5): CreateMemory, GetMemory, UpdateMemory, DeleteMemory, ListMemories
+  - Data plane (16):
+    - Short-term memory (events): CreateEvent, GetEvent, ListEvents, DeleteEvent, ListSessions, ListActors
+    - Long-term memory (records): RetrieveMemoryRecords, ListMemoryRecords, GetMemoryRecord, DeleteMemoryRecord, BatchCreate / BatchUpdate / BatchDeleteMemoryRecords
+    - Extraction and ingestion: StartMemoryExtractionJob, ListMemoryExtractionJobs, IngestData
+- **Compatible at the wire level**: request paths, fields, status codes, error types and ID formats match the AWS SDK service definitions. The semantic, userPreference, summary and episodic (with reflection) strategies and the namespace rules behave as in the global Regions.
+- **Three changes to bring a global agent over**; the Memory code itself stays unchanged:
+
+  | # | Change | Notes |
+  |---|---|---|
+  | 1 | Add the `agentcore-cn` dependency | Python package in `sdk/` |
+  | 2 | Set `AGENTCORE_CN_MEMORY_ENDPOINT` on the Runtime and use VPC network mode | Configuration only, no code |
+  | 3 | Swap the model loader (only if the agent used Bedrock) | Point it at an OpenAI-compatible endpoint reachable from the VPC |
+
+  Tested to work unchanged: bedrock-agentcore `MemoryClient`, Strands `AgentCoreMemorySessionManager`, boto3.
+- **When native Memory launches in the China Regions**: remove `agentcore-cn` and the environment variable and the calls go to the native endpoint again, with no agent code changes. Existing records can be moved over with the same API.
+
+### 2. No impact on other AgentCore components
+
+- **Only Memory is taken over**: `agentcore-cn` hooks into the AWS SDK just before a request is sent and rewrites the endpoint of these 21 Memory operations only. Runtime, Gateway, Identity, Code Interpreter and Browser calls still go to the native China-Region endpoints.
+- **No SDK changes, no framework forks**: it takes effect only when the package is installed and the environment variable is set; without the variable it does nothing.
+- **IAM identity as before**: callers prove who they are with their existing IAM role and the service admits them by an allow list of role ARNs. No extra API keys, and no Memory IAM permissions to add.
+- **Deployed separately**: the Memory service is its own set of CDK stacks and does not change any AgentCore resource in your account; deleting the stacks leaves the other components untouched.
+
+### 3. Data stays inside your VPC
+
+- **No public entry point**: the service sits behind an internal ALB that only accepts traffic from the VPC; agent-to-Memory traffic never leaves the VPC.
+- **Data stays in your account**: short-term events and long-term records live in Aurora PostgreSQL in private subnets, encrypted at rest with automated backups; you decide how long data is kept and when it is deleted.
+- **Only model calls leave the VPC**: extraction and retrieval call a chat model and an embedding model at an endpoint you choose. With an in-country model service or a model hosted in your VPC, data never leaves China.
+
+### How it is built
+
+| Part | Implementation |
+|---|---|
+| API service | Built in-house (FastAPI); implements the 21 APIs above; runs on ECS Fargate behind an internal ALB |
+| Short-term memory | Events, sessions and extraction jobs in purpose-built tables in Aurora PostgreSQL |
+| Long-term memory | Built on **mem0**: semantic and userPreference use mem0 for extraction and de-duplication; summary, episodic and reflection use our own prompts and also write to mem0. All records live in mem0's pgvector collection in the same Aurora cluster and are retrieved by vector similarity |
+| Extraction scheduling | In-house worker that runs extraction asynchronously: bursts of events are merged into one extraction, failures are retried. Jobs are claimed with `SKIP LOCKED`, so replicas don't pick the same job concurrently; a job stuck `RUNNING` for more than 15 minutes is re-queued, so a very slow job can run again |
+| Client | `agentcore-cn` (Python), which only rewrites the Memory operations' endpoint |
+| Models | Chat and embedding through OpenAI-compatible endpoints of your choice |
+
+mem0 is pinned to `mem0ai==2.2.1` with telemetry disabled. See [design · dependencies and upgrades](docs/design.html#deps) for upgrading mem0, and [the design document](docs/design.html#overview) for the full design and a comparison with common approaches.
+
+## Documentation
+
+The guides are single-file HTML pages under `docs/` that you can read offline. They are written in Chinese.
+
+| Document | Contents |
+|---|---|
+| [`docs/design.html`](docs/design.html) | Design: architecture, how each component works, observable behaviour, limitations |
+| [`docs/deploy.html`](docs/deploy.html) | Deployment guide: prerequisites, step-by-step deployment, verification, acceptance, operations and troubleshooting |
+| [`docs/guidance.html`](docs/guidance.html) | Developer guide: how to integrate, acceptance criteria, API reference, a customer-service agent sample you can reproduce step by step |
+
+## Repository layout
+
+```
+components/memory/          Memory service (API + extraction worker; FastAPI + mem0 + Aurora PostgreSQL/pgvector) and unit tests
+sdk/                        agentcore-cn: Python client routing (a botocore hook that rewrites only the Memory operations)
+infra/                      CDK (TypeScript, aws-cn partition): build / foundation / memory stacks
+scripts/build-images.sh     Builds and pushes the images with CodeBuild in the China Region (no local Docker needed)
+examples/memory-cs-agent/   Customer-service agent sample (AgentCore Runtime, VPC mode) and scripts to create the Memory and Runtime
+examples/memory-hands-on/   Helper scripts: create a Memory, chat locally, inspect records, invoke the Runtime
+tests/live/                 Live verification scripts (Runtime test bed, strategy and expiry probes)
+```
+
+## Quick start
+
+1. Deploy the build / foundation / memory stacks with the [deployment guide](docs/deploy.html). The model endpoint must be reachable from the VPC.
+2. Follow the [developer guide · Sample](docs/guidance.html#sample) to build the sample agent, create the Memory and the Runtime, and run the five acceptance checks.
+
+Clone the repository with git (or ship it with its `.git` directory): `scripts/build-images.sh` packages the source with `git ls-files`.
+
+## Local tests (no AWS needed)
+
+```bash
+cd components/memory && pip install -e ../../sdk -e '.[test]' && pytest -q   # embedded PostgreSQL + pgvector
+cd sdk && pip install -e '.[test]' && pytest -q
+cd infra && npm ci && npm test
+```
+
+## Security
+
+See [CONTRIBUTING](CONTRIBUTING.md#security-issue-notifications) for more information.
+
+## License
+
+This library is licensed under the MIT-0 License. See the [LICENSE](LICENSE) file.

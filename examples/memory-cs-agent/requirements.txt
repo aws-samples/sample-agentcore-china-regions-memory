@@ -1,0 +1,5 @@
+# Top-level dependencies of the sample agent; the full resolved set is in requirements.lock (used by the Dockerfile).
+aws-opentelemetry-distro==0.24.0
+bedrock-agentcore[strands-agents]==1.26.0
+strands-agents[openai]==1.63.0
+botocore[crt]==1.44.3

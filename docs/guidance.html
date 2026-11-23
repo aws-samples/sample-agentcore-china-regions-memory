@@ -1,0 +1,1573 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory · 开发指南 · AgentCore 中国区补齐方案</title>
+<style>
+  :root {
+    --fg: #0f172a; --muted: #5b6475; --bg: #f7f8fb; --card: #ffffff; --border: #e3e7ef;
+    --accent: #2563eb; --accent-2: #7c3aed; --accent-bg: #eef3ff;
+    --aws: #ff9900; --aws-bg: #fff6e8; --ok: #15803d; --ok-bg: #ecfdf3; --warn: #a16207; --warn-bg: #fffbeb;
+    --code-bg: #0b1220; --code-head: #121a2b; --code-fg: #dbe4f0;
+    --shadow: 0 1px 2px rgba(15,23,42,.04), 0 4px 16px rgba(15,23,42,.06);
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: auto; scroll-padding-top: 24px; }
+  body { margin: 0; font: 15.5px/1.75 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; color: var(--fg); background: var(--bg); -webkit-font-smoothing: antialiased; }
+  #progress { position: fixed; top: 0; left: 0; height: 3px; width: 0; z-index: 50; background: linear-gradient(90deg, var(--accent), var(--accent-2), var(--aws)); }
+
+  /* ---------- hero ---------- */
+  .hero { position: relative; overflow: hidden; color: #fff; padding: 56px 0 64px;
+          background: radial-gradient(1200px 400px at 85% -10%, rgba(255,153,0,.35), transparent 60%),
+                      radial-gradient(900px 500px at 0% 120%, rgba(124,58,237,.45), transparent 60%),
+                      linear-gradient(135deg, #0b1220 0%, #13213f 55%, #1d2b5c 100%); }
+  .hero::after { content: ""; position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,.07) 1px, transparent 1px); background-size: 22px 22px; pointer-events: none; }
+  .hero-inner { position: relative; z-index: 1; max-width: 1240px; margin: 0 auto; padding: 0 40px; }
+  .eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; letter-spacing: .04em; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.18); }
+  .eyebrow i { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 4px rgba(34,197,94,.25); }
+  .hero h1 { font-size: 40px; line-height: 1.2; margin: 18px 0 10px; letter-spacing: -.01em; }
+  .hero h1 .grad { background: linear-gradient(90deg, #93c5fd, #c4b5fd 50%, #fdba74); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero .lead { color: #c7d2e5; font-size: 17px; max-width: 760px; margin: 0; }
+  .badges { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .badges span { font-size: 12.5px; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); color: #e2e8f0; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 32px; }
+  .stat { padding: 16px 18px; border-radius: 12px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); backdrop-filter: blur(6px); }
+  .stat b { display: block; font-size: 24px; line-height: 1.2; }
+  .stat span { font-size: 13px; color: #b8c4d9; }
+  .quick { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 22px; }
+  .quick a { color: #fff; text-decoration: none; font-size: 14px; padding: 8px 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.06); transition: .15s; }
+  .quick a.primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; }
+  .quick a:hover { transform: translateY(-1px); background-color: rgba(255,255,255,.14); }
+
+  /* ---------- layout ---------- */
+  .layout { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 36px; padding: 0 40px; }
+  nav { position: sticky; top: 20px; align-self: start; max-height: calc(100vh - 40px); overflow-y: auto; margin-top: -28px; padding: 18px 12px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+  nav .brand { display: block; padding: 2px 10px 12px; margin-bottom: 8px; border-bottom: 1px solid var(--border); color: var(--fg); text-decoration: none; }
+  nav .brand b { display: block; font-size: 16px; line-height: 1.4; }
+  nav .brand span { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+  nav a { display: block; padding: 5px 10px; color: var(--muted); text-decoration: none; border-radius: 8px; font-size: 14px; border-left: 2px solid transparent; transition: .12s; }
+  nav a:hover { color: var(--accent); background: var(--accent-bg); }
+  nav a.active { color: var(--accent); background: var(--accent-bg); border-left-color: var(--accent); font-weight: 600; }
+  nav a.sub { padding-left: 24px; font-size: 13px; }
+  main { min-width: 0; padding: 28px 0 120px; }
+
+  /* ---------- sections ---------- */
+  h2 { display: flex; align-items: center; gap: 12px; font-size: 23px; margin: 52px 0 16px; letter-spacing: -.01em; }
+  h2 .num { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; font-size: 15px; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 4px 12px rgba(37,99,235,.25); flex: none; }
+  main > h2:first-child { margin-top: 8px; }
+  h3 { font-size: 17.5px; margin: 30px 0 10px; }
+  h3::before { content: ""; display: inline-block; width: 4px; height: 16px; margin-right: 10px; vertical-align: -2px; border-radius: 2px; background: var(--aws); }
+  a { color: var(--accent); }
+  ul { padding-left: 22px; }
+  li { margin: 3px 0; }
+  code { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  :not(pre) > code { background: #eef1f6; border: 1px solid var(--border); padding: 1px 6px; border-radius: 6px; color: #1e3a8a; }
+
+  /* ---------- code blocks ---------- */
+  .codeblock { position: relative; margin: 12px 0 18px; border-radius: 12px; overflow: hidden; background: var(--code-bg); box-shadow: var(--shadow); border: 1px solid #1c2740; }
+  .codehead { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--code-head); border-bottom: 1px solid #1c2740; }
+  .codehead .dots { display: flex; gap: 6px; }
+  .codehead .dots i { width: 10px; height: 10px; border-radius: 50%; background: #ff5f57; }
+  .codehead .dots i:nth-child(2) { background: #febc2e; } .codehead .dots i:nth-child(3) { background: #28c840; }
+  .codehead .lang { margin-left: 6px; font: 600 11.5px ui-monospace, Menlo, monospace; letter-spacing: .06em; text-transform: uppercase; color: #8a9bb8; }
+  .copy { margin-left: auto; font-size: 12px; padding: 3px 12px; border: 1px solid #2a3858; background: #17223a; color: #c9d4e6; border-radius: 7px; cursor: pointer; transition: .12s; }
+  .copy:hover { background: #20304f; color: #fff; } .copy.done { color: #4ade80; border-color: #166534; }
+  pre { margin: 0; color: var(--code-fg); padding: 14px 18px; overflow-x: auto; line-height: 1.6; font-size: 13px; }
+  .tok-c { color: #6b7d99; font-style: italic; } .tok-s { color: #a5e3a1; } .tok-k { color: #c4a2ff; }
+  .tok-a { color: #ffcf70; } .tok-n { color: #f9a87a; } .tok-v { color: #7dd3fc; } .tok-f { color: #93c5fd; } .tok-t { color: #f28b9b; }
+
+  /* ---------- tables, callouts ---------- */
+  table { border-collapse: separate; border-spacing: 0; width: 100%; margin: 12px 0 18px; font-size: 14px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); }
+  th, td { padding: 10px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+  tr:last-child td { border-bottom: none; }
+  th { background: #f1f4f9; font-weight: 600; color: #334155; font-size: 13px; }
+  tr:hover td { background: #fafbfe; }
+  .callout { position: relative; padding: 14px 18px 14px 52px; border-radius: 12px; margin: 16px 0; border: 1px solid var(--border); background: var(--card); box-shadow: var(--shadow); }
+  .callout::before { content: "i"; position: absolute; left: 16px; top: 15px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 700 13px Georgia, serif; color: #fff; background: var(--muted); }
+  .callout.tip { border-color: #c7d7fe; background: linear-gradient(180deg, #f5f8ff, #fff); } .callout.tip::before { background: var(--accent); }
+  .callout.warn { border-color: #fde68a; background: var(--warn-bg); } .callout.warn::before { content: "!"; background: var(--warn); }
+  .callout b:first-child { display: block; margin-bottom: 4px; }
+  .callout + .codeblock { margin-top: -6px; }
+
+  /* ---------- steps ---------- */
+  .steps { counter-reset: step; list-style: none; padding-left: 0; margin: 16px 0; }
+  .steps > li { counter-increment: step; position: relative; padding: 0 0 18px 48px; margin: 0; }
+  .steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px; color: var(--accent); background: var(--accent-bg); border: 2px solid #c7d7fe; }
+  .steps > li::after { content: ""; position: absolute; left: 15px; top: 34px; bottom: 4px; width: 2px; background: linear-gradient(#c7d7fe, transparent); }
+  .steps > li:last-child::after { display: none; }
+
+  /* ---------- details ---------- */
+  details { margin: 10px 0; border: 1px solid var(--border); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); overflow: hidden; }
+  details summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; padding: 10px 14px; font: 13px ui-monospace, Menlo, monospace; color: #334155; }
+  details summary::-webkit-details-marker { display: none; }
+  details summary::before { content: "▸"; color: var(--accent); transition: transform .15s; }
+  details[open] summary::before { transform: rotate(90deg); }
+  details summary::after { content: "展开"; margin-left: auto; font: 12px -apple-system, sans-serif; color: var(--accent); }
+  details[open] summary::after { content: "收起"; }
+  details summary:hover { background: #f8faff; }
+  details .codeblock { margin: 0 12px 12px; }
+
+  /* ---------- architecture ---------- */
+  .arch { margin: 18px 0; padding: 22px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow); }
+  .layer { position: relative; border-radius: 12px; padding: 14px 16px 16px; }
+  .layer > .tag { display: inline-block; font-size: 11.5px; font-weight: 700; letter-spacing: .05em; padding: 2px 10px; border-radius: 999px; margin-bottom: 10px; }
+  .layer.client { background: #f8fafc; border: 1px dashed #cbd5e1; } .layer.client .tag { background: #e2e8f0; color: #334155; }
+  .layer.aws { background: var(--aws-bg); border: 1px solid #ffd59a; } .layer.aws .tag { background: var(--aws); color: #fff; }
+  .layer.app { background: #fff; border: 1px solid #c7d7fe; box-shadow: inset 0 0 0 4px #f3f6ff; } .layer.app .tag { background: var(--accent); color: #fff; }
+  .layer .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+  .layer.app .row { grid-template-columns: repeat(4, 1fr); }
+  @media (max-width: 1100px) { .layer.app .row { grid-template-columns: repeat(2, 1fr); } }
+  .box { border-radius: 10px; padding: 10px 14px; background: #fff; border: 1px solid var(--border); }
+  .box h4 { margin: 0 0 2px; font-size: 14px; } .box p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.6; }
+  .flow { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 8px 0; font-size: 12.5px; color: var(--muted); }
+  .flow::before { content: ""; width: 2px; height: 22px; background: linear-gradient(var(--accent), var(--accent-2)); border-radius: 2px; }
+  .flow span { padding: 2px 10px; border-radius: 999px; background: var(--accent-bg); color: var(--accent); }
+
+  /* ---------- chat transcript ---------- */
+  .chatwin { margin: 14px 0; border-radius: var(--radius); border: 1px solid var(--border); background: var(--card); box-shadow: var(--shadow); overflow: hidden; }
+  .chatwin .bar { padding: 10px 16px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--border); background: #fafbfe; display: flex; gap: 8px; align-items: center; }
+  .chatwin .bar i { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; }
+  .chatwin .body { padding: 16px; display: grid; gap: 12px; background: linear-gradient(180deg, #fbfcff, #fff); }
+  .msg { max-width: 82%; padding: 10px 14px; border-radius: 14px; font-size: 14px; line-height: 1.65; }
+  .msg.user { justify-self: end; background: linear-gradient(135deg, var(--accent), #4f46e5); color: #fff; border-bottom-right-radius: 4px; }
+  .msg.agent { justify-self: start; background: #f1f5f9; border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+  .toolcall { justify-self: start; font: 12px ui-monospace, Menlo, monospace; color: var(--warn); background: var(--warn-bg); border: 1px dashed #fcd34d; padding: 4px 10px; border-radius: 8px; }
+  .toolcall.ctx { color: var(--ok); background: var(--ok-bg); border-color: #86efac; }
+
+  /* ---------- misc ---------- */
+  #top { position: fixed; right: 24px; bottom: 24px; width: 42px; height: 42px; border-radius: 50%; border: none; cursor: pointer; color: #fff; font-size: 18px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 6px 18px rgba(37,99,235,.35); opacity: 0; pointer-events: none; transition: .2s; }
+  #top.show { opacity: 1; pointer-events: auto; }
+  footer { margin-top: 60px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
+  @media (max-width: 980px) {
+    .layout { grid-template-columns: 1fr; padding: 0 20px; } nav { position: static; margin-top: 20px; max-height: none; }
+    .hero-inner { padding: 0 20px; } .hero h1 { font-size: 30px; } .stats { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media print { nav, #top, #progress, .copy { display: none; } .layout { display: block; } details { break-inside: avoid; } }
+  .archsvg { padding: 14px; } .archsvg svg { display: block; width: 100%; height: auto; }
+  .cards2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 14px 0 18px; }
+  .cardx { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; background: var(--card); box-shadow: var(--shadow); }
+  .cardx h4 { margin: 0 0 6px; font-size: 15.5px; } .cardx p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.65; }
+  .cardx.orange { border-color: #fed7aa; background: linear-gradient(180deg, #fff7ec, #fff); }
+  .cardx.purple { border-color: #ddd6fe; background: linear-gradient(180deg, #f5f3ff, #fff); }
+  .cardx.blue { border-color: #c7d7fe; background: linear-gradient(180deg, #f5f8ff, #fff); }
+  .cardx.green { border-color: #bbf7d0; background: linear-gradient(180deg, #f0fdf4, #fff); }
+  .pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 9px; border-radius: 999px; background: #eef1f6; color: #475569; margin-left: 6px; vertical-align: 1px; }
+  .pill.blue { background: var(--accent-bg); color: var(--accent); } .pill.ok { background: var(--ok-bg); color: var(--ok); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); } .pill.bad { background: #fef2f2; color: #b91c1c; }
+  @media (max-width: 980px) { .cards2 { grid-template-columns: 1fr; } }
+
+/* ---------- sidebar: tinted panel, chapter / section hierarchy ---------- */
+nav { background: #f1f4f9; border-color: #dfe5ee; }
+nav .brand { border-bottom-color: #dfe5ee; }
+nav a:hover, nav a.active { background: #ffffff; }
+nav a.chap { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--fg); font-weight: 600; font-size: 14px; }
+nav a.chap i { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; font: 700 11.5px/1 -apple-system, sans-serif; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+nav a.chap.active { color: var(--accent); }
+nav a.sub { margin-left: 19px; padding-left: 12px; border-left: 2px solid #d5dce8; border-radius: 0 8px 8px 0; font-size: 13px; color: var(--muted); }
+nav a.sub.active { border-left-color: var(--accent); color: var(--accent); }
+
+/* ---------- additions for the generated module docs ---------- */
+.callout.ok { border-color: #bbf7d0; background: var(--ok-bg); } .callout.ok::before { content: "✓"; background: var(--ok); }
+.callout.bad { border-color: #fecaca; background: #fef2f2; } .callout.bad::before { content: "!"; background: #b91c1c; }
+.callout.console { border-color: #ddd6fe; background: linear-gradient(180deg, #f5f3ff, #fff); } .callout.console::before { content: "▣"; background: var(--accent-2); }
+.callout > p:last-child { margin-bottom: 0; } .callout > p:first-of-type { margin-top: 0; }
+.callout pre { border-radius: 10px; }
+figure.diagram { margin: 18px 0; padding: 18px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow); overflow-x: auto; }
+figure.diagram svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+figure.diagram figcaption { text-align: center; color: var(--muted); font-size: 13px; margin-top: 8px; }
+td code, th code { white-space: nowrap; }
+.table-wrap { overflow-x: auto; }
+nav .modules { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 6px 10px; margin-bottom: 8px; border-bottom: 1px solid var(--border); }
+nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; border-left-width: 1px; }
+.quick a.on { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; }
+</style>
+</head>
+<body>
+<div id="progress"></div>
+<header class="hero">
+  <div class="hero-inner">
+    <span class="eyebrow"><i></i>模块 · MEMORY</span>
+    <h1>Memory · 开发指南</h1>
+    <p class="lead">写给在 AWS 中国区使用自建 AgentCore Memory 的客户工程师：agent 代码怎么接入、21 个 API 怎么调用，以及一个从构建镜像到验收、每一步都给出代码和命令的客服 agent 示例。</p>
+    <div class="badges"><span>已在 cn-northwest-1 / cn-north-1 实测</span><span>Strands / MemoryClient / boto3</span><span>Python</span><span>Runtime VPC 模式</span></div>
+    <div class="quick"><a class="" href="design.html">设计说明</a><a class="" href="deploy.html">部署手册</a><a class="on" href="guidance.html">开发指南</a></div>
+  </div>
+</header>
+<div class="layout">
+<nav>
+  <div class="brand"><b>Memory · 开发指南</b><span>AgentCore 中国区补齐方案</span></div>
+
+<a class="chap" href="#overview"><i>1</i>概述</a>
+<a class="sub" href="#structure">1.1 代码结构</a>
+<a class="sub" href="#usage">1.2 调用方式</a>
+<a class="sub" href="#standard">1.3 评判标准</a>
+<a class="chap" href="#api"><i>2</i>API 接口</a>
+<a class="sub" href="#api-examples">2.1 常用请求示例</a>
+<a class="chap" href="#sample"><i>3</i>Sample：客服 agent</a>
+<a class="sub" href="#scenario">3.1 场景</a>
+<a class="sub" href="#code">3.2 代码</a>
+<a class="sub" href="#prepare">3.3 准备：本机环境与 VPC 内访问</a>
+<a class="sub" href="#s1">S1. 构建 agent 镜像</a>
+<a class="sub" href="#s2">S2. 创建 Memory</a>
+<a class="sub" href="#s3">S3. 创建执行角色和 Runtime</a>
+<a class="sub" href="#s4">S4. 匿名调用被拒（检查 ⑤）</a>
+<a class="sub" href="#s5">S5. 会话 1：两轮对话（检查 ①）</a>
+<a class="sub" href="#s6">S6. 查看抽取出的长期记录（检查 ②）</a>
+<a class="sub" href="#s7">S7. 会话 2：新会话召回（检查 ③）</a>
+<a class="sub" href="#s8">S8. bob 对照（检查 ④）</a>
+<a class="sub" href="#s9">S9. 清理</a>
+<a class="chap" href="#faq"><i>4</i>常见问题</a>
+<a class="sub" href="#compare">4.1 记录形态</a>
+</nav>
+<main>
+<p>本文讲 agent 侧怎么用自建 Memory。服务本身怎么部署见 <a href="deploy.html">部署手册</a>，设计取舍和实现细节见 <a href="design.html">设计说明</a>。</p>
+<p>命令中的 <code>&lt;占位符&gt;</code> 要替换为自己的值：<code>&lt;account-id&gt;</code> 是中国区账号，<code>&lt;cn-profile&gt;</code> 是本机使用的中国区 profile，<code>&lt;MemoryEndpoint&gt;</code> 是 memory 栈输出的内网 ALB 地址（<code>http://internal-…</code>），<code>&lt;AcceptanceHostId&gt;</code> 是验收主机实例 ID，<code>&lt;模型端点&gt;</code> 是 OpenAI 兼容端点的 <code>base_url</code>，<code>&lt;chat-model&gt;</code> / <code>&lt;embedding-model&gt;</code> 是模型名，<code>&lt;secret-name&gt;</code> 是模型凭证 secret 名（默认 <code>agentcore-cn/model</code>），<code>&lt;tag&gt;</code> 是镜像 tag，<code>&lt;memory-id&gt;</code> 是 S2 创建的 memory id。示例区域是 cn-northwest-1（宁夏），cn-north-1（北京）同理。</p>
+<h2 id="overview"><span class="num">1</span>概述</h2>
+<p>中国区 AgentCore 提供 Runtime、Identity、Gateway、Code Interpreter、Browser，但没有 Memory。本方案在你的账号里部署一个与原生 AgentCore Memory <strong>线协议一致</strong>的服务（路径、字段、状态码、错误类型、ID 格式都按 botocore 的 service model 实现），agent 里只需多装一个包、设一个环境变量。agent 的 Memory 代码就是按 AgentCore Memory API 写的标准代码，用法可以直接参考官方 AgentCore Memory 文档。</p>
+<h3 id="structure">代码结构</h3>
+<figure class="diagram" markdown="0">
+<svg viewBox="0 0 1000 300" xmlns="http://www.w3.org/2000/svg" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="13">
+<defs>
+<marker id="ga" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#64748b"/></marker>
+<marker id="gao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#ff9900"/></marker>
+</defs>
+<rect x="10" y="10" width="980" height="280" rx="14" fill="none" stroke="#cbd5e1" stroke-dasharray="6 4"/>
+<text x="26" y="32" fill="#5b6778" font-weight="600">VPC（私有子网）</text>
+<rect x="30" y="50" width="250" height="150" rx="10" fill="#eef2f7" stroke="#232f3e" stroke-width="1.5"/>
+<text x="155" y="74" text-anchor="middle" font-weight="700">AgentCore Runtime（VPC 模式）</text>
+<rect x="45" y="86" width="220" height="44" rx="8" fill="#ffffff" stroke="#94a3b8"/>
+<text x="155" y="105" text-anchor="middle" font-size="12">agent 代码（不改）</text>
+<text x="155" y="121" text-anchor="middle" font-size="12">Strands / MemoryClient / boto3</text>
+<rect x="45" y="140" width="220" height="48" rx="8" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
+<text x="155" y="160" text-anchor="middle" font-size="12" font-weight="600">agentcore-cn（botocore 钩子）</text>
+<text x="155" y="177" text-anchor="middle" font-size="12">只改写 21 个 Memory 操作 + 身份头</text>
+<rect x="340" y="125" width="130" height="60" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+<text x="405" y="151" text-anchor="middle" font-weight="700">内网 ALB</text>
+<text x="405" y="170" text-anchor="middle" font-size="12">&lt;MemoryEndpoint&gt;</text>
+<rect x="520" y="95" width="200" height="44" rx="8" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
+<text x="620" y="122" text-anchor="middle" font-weight="600">Memory API（Fargate）</text>
+<rect x="520" y="150" width="200" height="44" rx="8" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
+<text x="620" y="177" text-anchor="middle" font-weight="600">抽取 worker（Fargate）</text>
+<rect x="520" y="220" width="200" height="54" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+<text x="620" y="243" text-anchor="middle" font-weight="700">Aurora PostgreSQL</text>
+<text x="620" y="262" text-anchor="middle" font-size="12">事件 + 记录（pgvector）</text>
+<rect x="780" y="140" width="190" height="54" rx="10" fill="#ffffff" stroke="#64748b" stroke-dasharray="5 3"/>
+<text x="875" y="163" text-anchor="middle" font-weight="600">&lt;模型端点&gt;</text>
+<text x="875" y="182" text-anchor="middle" font-size="12">chat + embedding</text>
+<rect x="780" y="40" width="190" height="70" rx="10" fill="#eef2f7" stroke="#232f3e" stroke-width="1.5"/>
+<text x="875" y="64" text-anchor="middle" font-weight="700">中国区原生 AgentCore</text>
+<text x="875" y="84" text-anchor="middle" font-size="12">Runtime / Identity / Gateway</text>
+<text x="875" y="100" text-anchor="middle" font-size="12">Code Interpreter / Browser</text>
+<path d="M265,164 L338,156" stroke="#ff9900" stroke-width="2" marker-end="url(#gao)"/>
+<text x="272" y="150" font-size="11" fill="#9a3412">Memory 操作</text>
+<path d="M470,150 L518,120" stroke="#64748b" stroke-width="1.5" marker-end="url(#ga)"/>
+<path d="M620,139 L620,148" stroke="#64748b" stroke-width="1.2"/>
+<path d="M600,194 L600,218" stroke="#64748b" stroke-width="1.5" marker-end="url(#ga)"/>
+<path d="M720,172 L778,168" stroke="#64748b" stroke-width="1.5" marker-end="url(#ga)"/>
+<path d="M280,70 C450,40 650,50 778,70" fill="none" stroke="#64748b" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#ga)"/>
+<text x="440" y="48" font-size="11" fill="#5b6778">其他 AgentCore 调用照常走原生端点</text>
+</svg>
+<figcaption>agent 侧代码不改；橙色是本方案提供的部件，深蓝是中国区原生 AgentCore，绿色是 AWS 托管服务，灰色虚线是你自备的模型端点</figcaption>
+</figure>
+
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>层</th>
+<th>做什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>agent 代码</td>
+<td>照常用 Strands <code>AgentCoreMemorySessionManager</code>、<code>MemoryClient</code> 或 boto3。这些库最终都经过 botocore 发请求</td>
+</tr>
+<tr>
+<td><code>agentcore-cn</code>（Python 包，装进 agent 镜像）</td>
+<td>在 botocore 的 <code>before-sign</code> 事件上挂钩：只有 Memory 的 21 个操作被改写到 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code>，并附上请求头 <code>X-AgentCore-CN-Identity</code>（用调用方自己的凭证预签名的 STS <code>GetCallerIdentity</code> URL，证明"我是谁"）。其他 AgentCore 操作（InvokeAgentRuntime、Identity、Gateway …）原样发往中国区原生端点。没有设置环境变量时它什么都不做</td>
+</tr>
+<tr>
+<td>内网 ALB</td>
+<td>只在 VPC 内可达，HTTP 80</td>
+</tr>
+<tr>
+<td>Memory API</td>
+<td>实现 21 个操作；用身份头调 STS 得到调用方 IAM ARN，再与允许列表（默认本账号任意 <code>assumed-role/*</code>）比对</td>
+</tr>
+<tr>
+<td>抽取 worker</td>
+<td>异步把对话事件抽取成长期记录（semantic / userPreference / summary / episodic + reflection），调用你配置的 chat 和 embedding 模型</td>
+</tr>
+<tr>
+<td>Aurora PostgreSQL</td>
+<td>短期事件和长期记录（pgvector 向量）都存在这里</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="usage">调用方式</h3>
+<p><strong>安装与配置</strong>。<code>agentcore-cn</code> 没有发布到 PyPI，从本仓库源码安装（也可以自己打成 wheel 放进私有源）：</p>
+<div class="codeblock"><pre><code class="language-bash">pip install &lt;repo&gt;/sdk                                   # &lt;repo&gt; 是本仓库的根目录
+export AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;     # 在 Runtime 上作为环境变量设置
+</code></pre></div>
+<p><code>&lt;MemoryEndpoint&gt;</code> 是 Memory 服务的地址：<code>agentcore-cn-memory</code> 栈的输出 <code>MemoryEndpoint</code>，即内网 ALB 的 URL（形如 <code>http://internal-xxxxxxxx.cn-northwest-1.elb.amazonaws.com.cn</code>），只在 VPC 内可达：</p>
+<div class="codeblock"><pre><code class="language-bash">aws cloudformation describe-stacks --stack-name agentcore-cn-memory \
+  --query &quot;Stacks[0].Outputs[?OutputKey=='MemoryEndpoint'].OutputValue&quot; --output text \
+  --region cn-northwest-1 --profile &lt;cn-profile&gt;
+</code></pre></div>
+<p>Runtime（VPC 模式）和 VPC 内的机器直接填这个地址；在本机通过 SSM 端口转发访问时填转发的本地地址（如 <code>http://localhost:18080</code>，见 <a href="#prepare">准备</a>）。</p>
+<p>包里带一个 <code>agentcore_cn.pth</code>，Python 解释器启动时自动执行安装钩子，所以下面这些写法都<strong>不需要 import 任何新东西</strong>。禁用了 <code>.pth</code> 的环境，在创建任何 client 之前调用 <code>import agentcore_cn; agentcore_cn.install()</code>；设置 <code>AGENTCORE_CN_AUTOLOAD=false</code> 可以关闭自动加载。</p>
+<p>Strands（本文示例使用，中国区已实测）：</p>
+<div class="codeblock"><pre><code class="language-python">from bedrock_agentcore.memory.integrations.strands.config import AgentCoreMemoryConfig, RetrievalConfig
+from bedrock_agentcore.memory.integrations.strands.session_manager import AgentCoreMemorySessionManager
+
+sm = AgentCoreMemorySessionManager(AgentCoreMemoryConfig(
+    memory_id=MEMORY_ID, actor_id=&quot;alice&quot;, session_id=&quot;s-001&quot;,
+    retrieval_config={&quot;/users/alice/facts&quot;: RetrievalConfig(top_k=3, relevance_score=0.2)}), &quot;cn-northwest-1&quot;)
+agent = Agent(model=model, session_manager=sm)       # 短期记忆自动读写，长期记忆每轮自动检索注入
+</code></pre></div>
+<p><code>MemoryClient</code>（bedrock-agentcore SDK，中国区已实测）：</p>
+<div class="codeblock"><pre><code class="language-python">from bedrock_agentcore.memory import MemoryClient
+
+client = MemoryClient(region_name=&quot;cn-northwest-1&quot;)
+client.create_event(memory_id=MEMORY_ID, actor_id=&quot;alice&quot;, session_id=&quot;s-001&quot;,
+                    messages=[(&quot;我想退耳机&quot;, &quot;USER&quot;), (&quot;好的，请提供订单号&quot;, &quot;ASSISTANT&quot;)])
+client.retrieve_memories(memory_id=MEMORY_ID, namespace=&quot;/users/alice/facts&quot;, query=&quot;耳机&quot;, top_k=3)
+</code></pre></div>
+<p>boto3（中国区已实测；Memory 操作被路由，其余操作照常发往原生端点）：</p>
+<div class="codeblock"><pre><code class="language-python">import boto3
+data = boto3.client(&quot;bedrock-agentcore&quot;, region_name=&quot;cn-northwest-1&quot;)             # 数据面：事件、记录
+control = boto3.client(&quot;bedrock-agentcore-control&quot;, region_name=&quot;cn-northwest-1&quot;)  # 控制面：memory 资源
+</code></pre></div>
+<p><strong>Runtime 必须用 VPC 网络模式</strong>：Memory 服务在内网 ALB 后面，地址是 VPC 私有地址，PUBLIC 模式的 Runtime 访问不到（方案对比见 <a href="design.html#network">设计说明 · 网络接入</a>）。</p>
+<p><strong>调用方身份</strong>：服务只认允许列表里的 IAM 身份。Runtime 执行角色是 assumed-role，在默认允许列表内；本机用 IAM 用户的长期 key 调用会被拒（见 <a href="#faq">常见问题</a>）。</p>
+<h3 id="standard">评判标准</h3>
+<div class="callout ok"><b>一句话</b>
+<p>agent <strong>代码只改三处</strong>，并且用 <a href="#sample">客服 agent 示例</a> 跑完 <strong>五项检查全部通过</strong>，就认为这个 agent 已经在中国区正确使用了自建 Memory。</p>
+</div>
+<p><strong>代码改动只有三处</strong>：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>改什么</th>
+<th>为什么</th>
+<th>示例中的位置</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>依赖：多装 Python 包 <code>agentcore-cn</code></td>
+<td>把 21 个 Memory 操作路由到自建服务</td>
+<td><code>Dockerfile</code> 里 <code>COPY sdk</code> / <code>pip install</code> 两行</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Runtime 配置：环境变量 <code>AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;</code>，网络改为 VPC 模式</td>
+<td>自建服务在内网 ALB 后面</td>
+<td>Runtime 配置（<a href="#s3">S3</a>），不涉及代码</td>
+</tr>
+<tr>
+<td>3</td>
+<td>模型加载（仅当 agent 原来用 Bedrock）</td>
+<td>中国区没有 Bedrock，换成 VPC 内可达的 OpenAI 兼容端点</td>
+<td><code>model/load.py</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>除此之外不改：agent 主逻辑、Memory 相关代码、<code>retrieval_config</code>、namespace、业务 prompt、工具。改动超出这三处，说明还没做到无缝接入，应当作为问题反馈。</p>
+<p><strong>部署配置不算代码改动</strong>，但必须做好：memory 事先建好、id 通过环境变量传给 agent（<a href="#s2">S2</a>）；执行角色能读取模型 secret（<a href="#s3">S3</a>）；调用方角色在服务允许列表内（默认已满足）。</p>
+<p><strong>五项检查</strong>：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>检查</th>
+<th>通过条件</th>
+<th>步骤</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>①</td>
+<td>短期记忆</td>
+<td>同一会话第 2 轮不再要求提供客户 ID，直接列出订单</td>
+<td><a href="#s5">S5</a></td>
+</tr>
+<tr>
+<td>②</td>
+<td>长期抽取</td>
+<td>facts / preferences / summary 都有记录</td>
+<td><a href="#s6">S6</a></td>
+</tr>
+<tr>
+<td>③</td>
+<td>长期召回</td>
+<td>新会话不问 ID，直接处理 ORD-5521，并按偏好（中文、要点式）回复</td>
+<td><a href="#s7">S7</a></td>
+</tr>
+<tr>
+<td>④</td>
+<td>actor 隔离</td>
+<td>另一个用户（bob）被要求提供客户 ID</td>
+<td><a href="#s8">S8</a></td>
+</tr>
+<tr>
+<td>⑤</td>
+<td>入站鉴权</td>
+<td>匿名调用 Runtime 返回 403</td>
+<td><a href="#s4">S4</a></td>
+</tr>
+</tbody>
+</table></div>
+<p>记录的具体措辞、条数、相关度分数、抽取延迟<strong>不作为判定条件</strong>，它们取决于模型和 prompt（说明见 <a href="design.html#behaviour">设计说明 · 行为说明</a>）。2026-11-13 在 cn-northwest-1 五项全部通过，验收记录见 <a href="deploy.html#acceptance">部署手册 · 验收</a>。</p>
+<h2 id="api"><span class="num">2</span>API 接口</h2>
+<p>21 个 Memory 操作全部实现：控制面 5 个，数据面 16 个（短期 6、长期 7、抽取任务 2、数据导入 1）。不提供 tag API（<code>TagResource</code> / <code>UntagResource</code> / <code>ListTagsForResource</code>）。"注意"一列只列调用方能感知到的行为，完整说明见 <a href="design.html#gap">设计说明 · 限制与注意事项</a>。</p>
+<p><strong>控制面（<code>bedrock-agentcore-control</code>，5 个）</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>操作</th>
+<th>支持</th>
+<th>注意</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CreateMemory</td>
+<td>✅</td>
+<td>同步完成，返回时已是 <code>ACTIVE</code>；重名返回 <code>ValidationException</code>（<code>create_or_get_memory</code> 依赖它回退为查询）；<code>encryptionKeyArn</code>、<code>memoryExecutionRoleArn</code>、<code>tags</code>、<code>streamDeliveryResources</code> 只保存不生效；self-managed 策略只保存不执行</td>
+</tr>
+<tr>
+<td>GetMemory</td>
+<td>✅</td>
+<td>—</td>
+</tr>
+<tr>
+<td>UpdateMemory</td>
+<td>✅</td>
+<td>同步完成；支持增删改策略、<code>indexedKeys</code>、<code>namespaceKeys</code>、<code>eventExpiryDuration</code></td>
+</tr>
+<tr>
+<td>DeleteMemory</td>
+<td>✅</td>
+<td>同步删除，返回 <code>DELETING</code>：事件随 memory 一起删除；长期记录尽力删除，失败时服务只记 warning 日志，可能残留</td>
+</tr>
+<tr>
+<td>ListMemories</td>
+<td>✅</td>
+<td>偏移分页</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>数据面 · 短期记忆（<code>bedrock-agentcore</code>，6 个）</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>操作</th>
+<th>支持</th>
+<th>注意</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CreateEvent</td>
+<td>✅</td>
+<td>支持 <code>clientToken</code>、分支、事件 metadata、<code>extractionMode=SKIP</code>；只有含 <code>conversational</code> 的事件触发抽取</td>
+</tr>
+<tr>
+<td>GetEvent</td>
+<td>✅</td>
+<td>过期事件返回 404</td>
+</tr>
+<tr>
+<td>DeleteEvent</td>
+<td>✅</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>ListEvents</td>
+<td>✅</td>
+<td>新到旧；<code>filter.eventMetadata</code> 只支持 <code>EXISTS</code> / <code>NOT_EXISTS</code> / <code>EQUALS_TO</code></td>
+</tr>
+<tr>
+<td>ListSessions</td>
+<td>✅</td>
+<td>按 session 首次写入时间排序</td>
+</tr>
+<tr>
+<td>ListActors</td>
+<td>✅</td>
+<td>—</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>数据面 · 长期记忆（7 个）</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>操作</th>
+<th>支持</th>
+<th>注意</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RetrieveMemoryRecords</td>
+<td>✅</td>
+<td>一次返回 <code>topK</code> 条（缺省 10），不分页；<code>score</code> 是余弦相似度，分布取决于 embedding 模型；<code>namespace</code> 默认按字符前缀匹配，<code>namespacePath</code> 按层级匹配</td>
+</tr>
+<tr>
+<td>ListMemoryRecords</td>
+<td>✅</td>
+<td>偏移分页（新到旧，顺序稳定）</td>
+</tr>
+<tr>
+<td>GetMemoryRecord</td>
+<td>✅</td>
+<td>—</td>
+</tr>
+<tr>
+<td>DeleteMemoryRecord</td>
+<td>✅</td>
+<td>—</td>
+</tr>
+<tr>
+<td>BatchCreateMemoryRecords</td>
+<td>✅</td>
+<td>单条失败不影响整批，失败项带 <code>errorCode</code> / <code>errorMessage</code></td>
+</tr>
+<tr>
+<td>BatchUpdateMemoryRecords</td>
+<td>✅</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>BatchDeleteMemoryRecords</td>
+<td>✅</td>
+<td>同上</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>数据面 · 抽取任务（2 个）</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>操作</th>
+<th>支持</th>
+<th>注意</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ListMemoryExtractionJobs</td>
+<td>⚠️ 部分</td>
+<td>只返回 FAILED 任务</td>
+</tr>
+<tr>
+<td>StartMemoryExtractionJob</td>
+<td>⚠️ 部分</td>
+<td>只能重跑 FAILED 任务，不能临时发起一次抽取</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>数据面 · 数据导入（1 个）</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>操作</th>
+<th>支持</th>
+<th>注意</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IngestData</td>
+<td>✅</td>
+<td><code>POST /memories/{memoryId}/ingest</code>，返回 202 和 <code>sessionId</code>（不传时生成 UUID）。内容只进长期抽取，<strong>不存事件</strong>，ListActors / ListSessions / ListEvents 看不到；<code>payload</code> 支持 <code>conversational</code> 和 <code>json</code>（<code>json</code> 以文本形式交给策略）；<code>contentTimestamp</code> 必填；<code>clientToken</code> 幂等（同一 token 返回第一次的 <code>sessionId</code>，有效期等于任务保留期，DONE 任务约 1 天后清理）；单独作为一个抽取任务，不与该 session 的 CreateEvent 合并去抖；memory 没有策略时什么都不抽取，但仍返回 <code>sessionId</code></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>授权模型</strong>：服务只校验"调用方是谁、是否在允许列表内"，<strong>不评估 IAM 策略</strong>，被放行的调用方可以访问所有 memory。memory 内按 actorId 隔离，而 actorId 由调用方传入，所以 actorId 必须由可信后端根据已验证的身份填写（见 <a href="design.html#security">设计说明 · 安全</a>）。</p>
+<div class="callout warn"><b>Memory 的 API 要用 Python 调，不能用 AWS CLI</b>
+<p><code>aws bedrock-agentcore ...</code>、<code>aws bedrock-agentcore-control create-memory</code> 这类 <strong>Memory 命令</strong>在中国区会失败：AWS CLI 会把请求发给中国区原生的 AgentCore 端点，而原生端点没有 Memory。</p>
+<p>能把请求转到自建 Memory 服务的是 <code>agentcore-cn</code> 这个 Python 包，它只对<strong>装了它的 Python 环境</strong>生效；AWS CLI v2 自带一套独立的 Python 运行环境，装不进这个包。所以：</p>
+<ul>
+<li><strong>调 Memory API</strong>（建 Memory、查 event、查记录）：用 Python（boto3 / <code>MemoryClient</code>），并设置 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code>，见下面的示例；</li>
+<li><strong>其他服务</strong>（Runtime、IAM、EC2、CloudWatch 等）：照常用 AWS CLI，它们不经过自建服务。</li>
+</ul>
+</div>
+<h3 id="api-examples">常用请求示例</h3>
+<p>下面前四个是 agent 最常用的操作，最后一个 IngestData 用于导入历史数据。代码都在装了 <code>agentcore-cn</code>、设置了 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code>、能访问 VPC 内 ALB 的环境中运行（怎么进入 VPC 见 <a href="#prepare">准备</a>）。返回结构与 boto3 <code>bedrock-agentcore</code> 客户端文档中的定义相同。</p>
+<p><strong>CreateEvent：写入一轮对话（短期记忆，也是长期抽取的原料）</strong></p>
+<div class="codeblock"><pre><code class="language-python">import boto3
+from datetime import datetime, timezone
+
+data = boto3.client(&quot;bedrock-agentcore&quot;, region_name=&quot;cn-northwest-1&quot;)
+resp = data.create_event(
+    memoryId=&quot;&lt;memory-id&gt;&quot;, actorId=&quot;alice&quot;, sessionId=&quot;s-001&quot;,
+    eventTimestamp=datetime.now(timezone.utc),
+    payload=[
+        {&quot;conversational&quot;: {&quot;role&quot;: &quot;USER&quot;, &quot;content&quot;: {&quot;text&quot;: &quot;我是客户 C-1001，请用中文要点式回复&quot;}}},
+        {&quot;conversational&quot;: {&quot;role&quot;: &quot;ASSISTANT&quot;, &quot;content&quot;: {&quot;text&quot;: &quot;好的，Sarah。&quot;}}},
+    ],
+)
+# resp[&quot;event&quot;] ≈ {&quot;memoryId&quot;: &quot;&lt;memory-id&gt;&quot;, &quot;actorId&quot;: &quot;alice&quot;, &quot;sessionId&quot;: &quot;s-001&quot;,
+#                  &quot;eventId&quot;: &quot;&lt;13 位毫秒时间戳&gt;#&lt;8 位十六进制&gt;&quot;, &quot;eventTimestamp&quot;: datetime(...),
+#                  &quot;payload&quot;: [...原样返回...]}
+</code></pre></div>
+<p>写入后约 5 秒（去抖）worker 开始抽取；<code>payload</code> 里也可以放 <code>blob</code>（任意 JSON，不触发抽取，Strands 用它存状态快照）。</p>
+<p><strong>ListEvents：读取一个 session 的事件（新到旧）</strong></p>
+<div class="codeblock"><pre><code class="language-python">resp = data.list_events(memoryId=&quot;&lt;memory-id&gt;&quot;, actorId=&quot;alice&quot;, sessionId=&quot;s-001&quot;,
+                        includePayloads=True, maxResults=20)
+# resp ≈ {&quot;events&quot;: [{&quot;eventId&quot;: ..., &quot;eventTimestamp&quot;: ..., &quot;payload&quot;: [{&quot;conversational&quot;: {...}}], ...}, ...],
+#         &quot;nextToken&quot;: &quot;...&quot;}   # 还有更多时才有 nextToken
+</code></pre></div>
+<p><strong>RetrieveMemoryRecords：语义检索长期记录</strong></p>
+<div class="codeblock"><pre><code class="language-python">resp = data.retrieve_memory_records(memoryId=&quot;&lt;memory-id&gt;&quot;, namespace=&quot;/users/alice/facts&quot;,
+                                    searchCriteria={&quot;searchQuery&quot;: &quot;耳机退款&quot;, &quot;topK&quot;: 5})
+# resp ≈ {&quot;memoryRecordSummaries&quot;: [
+#     {&quot;memoryRecordId&quot;: &quot;mem-&lt;uuid&gt;&quot;, &quot;content&quot;: {&quot;text&quot;: &quot;用户的客户 ID 是 C-1001&quot;},
+#      &quot;memoryStrategyId&quot;: &quot;CsAgentMemory_Semantic-&lt;10 位字母数字&gt;&quot;, &quot;namespaces&quot;: [&quot;/users/alice/facts&quot;],
+#      &quot;createdAt&quot;: datetime(...), &quot;score&quot;: &lt;余弦相似度，0–1&gt;}, ...]}
+</code></pre></div>
+<p>按分数从高到低，最多 <code>topK</code> 条，不分页。<code>namespace</code> 是字符前缀：<code>/users/alice</code> 会同时命中 <code>/users/alice/facts</code> 和 <code>/users/alice/preferences</code>（也会命中 <code>/users/alice2/...</code>，需要严格按路径时用 <code>namespacePath</code>）。</p>
+<p><strong>ListMemoryRecords：列出一个 namespace 下的全部记录</strong></p>
+<div class="codeblock"><pre><code class="language-python">resp = data.list_memory_records(memoryId=&quot;&lt;memory-id&gt;&quot;, namespace=&quot;/users/alice/preferences&quot;, maxResults=50)
+# resp ≈ {&quot;memoryRecordSummaries&quot;: [{&quot;memoryRecordId&quot;: ..., &quot;content&quot;: {&quot;text&quot;: ...}, &quot;namespaces&quot;: [...],
+#                                     &quot;memoryStrategyId&quot;: ..., &quot;createdAt&quot;: ...}, ...],
+#         &quot;nextToken&quot;: &quot;...&quot;}   # 新到旧；没有 score
+</code></pre></div>
+<p><strong>IngestData：把历史数据导入长期记忆（不写短期记忆）</strong></p>
+<div class="codeblock"><pre><code class="language-python">resp = data.ingest_data(
+    memoryId=&quot;&lt;memory-id&gt;&quot;, actorId=&quot;alice&quot;, sessionId=&quot;import-crm-001&quot;,   # sessionId 可省略，服务生成 UUID
+    contentTimestamp=datetime.now(timezone.utc),
+    clientToken=&quot;import-crm-alice-001&quot;,                                     # 重试时用同一个 token，不会重复导入
+    source={&quot;inline&quot;: {&quot;payload&quot;: [
+        {&quot;conversational&quot;: {&quot;role&quot;: &quot;USER&quot;, &quot;content&quot;: {&quot;text&quot;: &quot;我只接受顺丰快递，周末不要打电话&quot;}}},
+        {&quot;json&quot;: {&quot;content&quot;: {&quot;crm&quot;: {&quot;customerId&quot;: &quot;C-1001&quot;, &quot;tier&quot;: &quot;gold&quot;}}}},
+    ]}},
+)
+# resp ≈ {&quot;sessionId&quot;: &quot;import-crm-001&quot;}   # HTTP 202；抽取异步进行
+</code></pre></div>
+<p><strong>什么时候用</strong>：要把历史对话、CRM 资料等导入长期记忆，又不想让它们出现在短期记忆里（ListActors / ListSessions / ListEvents 都看不到，也不会被 agent 当成会话历史加载）。memory 必须配置了策略才会抽取；策略按 namespace 模板（可用 <code>extractionConfig.namespaceVariables</code> 替换变量）生成记录，之后用 RetrieveMemoryRecords / ListMemoryRecords 读取，通常十几秒后出现。</p>
+<h2 id="sample"><span class="num">3</span>Sample：客服 agent</h2>
+<h3 id="scenario">场景</h3>
+<p>一个电子产品网店的客服 agent（Strands），有 3 个 mock 工具：<code>lookup_customer</code>（查客户资料）、<code>get_order_history</code>（查订单）、<code>process_refund</code>（退款）。mock 数据里有两个客户：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>客户</th>
+<th>资料</th>
+<th>订单</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>C-1001</code></td>
+<td>Sarah Johnson，账户 active</td>
+<td><code>ORD-5521</code> 无线耳机 $79.99，已送达；<code>ORD-5488</code> USB-C Hub $45.00，已发货</td>
+</tr>
+<tr>
+<td><code>C-1002</code></td>
+<td>Mike Chen，账户 active</td>
+<td><code>ORD-5390</code> 机械键盘 $149.99，延迟</td>
+</tr>
+</tbody>
+</table></div>
+<p>Memory 配 4 个策略。终端用户 alice（就是客户 C-1001）先在会话 1 报上客户 ID 和回复偏好，再看订单；然后开一个新会话 2 说"我有个耳机想退款"——agent 应该靠长期记忆认出她、按偏好回复并直接处理 ORD-5521。另一个用户 bob 说同一句话，应该被要求提供客户 ID。</p>
+<h3 id="code">代码</h3>
+<p>示例代码在 <code>examples/memory-cs-agent/</code>，镜像在仓库根目录构建：</p>
+<div class="codeblock"><pre><code class="language-text">examples/memory-cs-agent/
+├── Dockerfile                  # 镜像：依赖 + agentcore-cn + 代码
+├── requirements.txt            # 顶层 Python 依赖
+├── requirements.lock           # 完整锁定的依赖（Dockerfile 用它安装）
+├── main.py                     # agent：工具、系统提示、Runtime 入口
+├── memory/
+│   ├── __init__.py
+│   └── session.py              # Strands Memory session manager 的配置
+├── model/
+│   ├── __init__.py
+│   └── load.py                 # 模型加载（Bedrock 或 OpenAI 兼容端点）
+├── customer_service_tools.py   # 3 个 mock 工具和 mock 数据
+├── create_memory.py            # 建 memory 的脚本（不进 Runtime，部署时在 VPC 内运行一次）
+└── deploy/
+    └── create_runtime.py       # 创建 VPC 模式 Runtime 的脚本（S3）
+</code></pre></div>
+<p><strong><code>model/load.py</code>（完整）</strong>——三处改动之一。<code>MODEL_PROVIDER=openai</code> 时用 Strands 的 <code>OpenAIModel</code> 连 <code>MODEL_BASE_URL</code>，API key 在运行时从 Secrets Manager 读取（secret 的 JSON 键 <code>LLM_API_KEY</code>），不写进代码和环境变量；否则用 Bedrock（global 区）：</p>
+<div class="codeblock"><pre><code class="language-python">&quot;&quot;&quot;Model for the customer service agent.
+
+This is the only file that differs between regions. Global regions: Bedrock through the default credential chain
+(the Runtime execution role). China regions have no Bedrock: set MODEL_PROVIDER=openai and point MODEL_BASE_URL at an
+OpenAI-compatible endpoint reachable from the VPC (e.g. a LiteLLM proxy); the API key is read from the Secrets
+Manager secret MODEL_SECRET_NAME (key LLM_API_KEY), never from code.
+&quot;&quot;&quot;
+
+import json
+import os
+
+import boto3
+from strands.models.bedrock import BedrockModel
+
+MODEL_ID = os.getenv(&quot;MODEL_ID&quot;, &quot;us.anthropic.claude-sonnet-5-5&quot;)
+
+
+def load_model():
+    if os.getenv(&quot;MODEL_PROVIDER&quot;, &quot;bedrock&quot;) == &quot;openai&quot;:
+        from strands.models.openai import OpenAIModel
+
+        secret = json.loads(boto3.client(&quot;secretsmanager&quot;).get_secret_value(
+            SecretId=os.environ[&quot;MODEL_SECRET_NAME&quot;])[&quot;SecretString&quot;])
+        return OpenAIModel(client_args={&quot;base_url&quot;: os.environ[&quot;MODEL_BASE_URL&quot;], &quot;api_key&quot;: secret[&quot;LLM_API_KEY&quot;]},
+                           model_id=MODEL_ID, params={&quot;max_tokens&quot;: 2000})
+    return BedrockModel(model_id=MODEL_ID, max_tokens=2000)
+</code></pre></div>
+<p><strong><code>memory/session.py</code>（完整）</strong>——Memory 相关的全部代码，不需要为中国区改动。memory id 从环境变量 <code>MEMORY_CSAGENTMEMORY_ID</code> 读取；<code>retrieval_config</code> 决定每轮用户消息进来后检索哪 4 个 namespace（本人的 facts、preferences、本会话的 episodes、本人的所有会话摘要），每个最多取 <code>top_k</code> 条、丢掉分数低于 0.2 的，检索结果由 Strands 包成 <code>&lt;user_context&gt;</code> 插到用户消息前面：</p>
+<div class="codeblock"><pre><code class="language-python">import os
+import uuid
+from typing import Optional
+
+from bedrock_agentcore.memory.integrations.strands.config import AgentCoreMemoryConfig, RetrievalConfig
+from bedrock_agentcore.memory.integrations.strands.session_manager import AgentCoreMemorySessionManager
+
+MEMORY_ID = os.getenv(&quot;MEMORY_CSAGENTMEMORY_ID&quot;)
+REGION = os.getenv(&quot;AWS_REGION&quot;)
+
+def get_memory_session_manager(session_id: Optional[str], actor_id: str) -&gt; Optional[AgentCoreMemorySessionManager]:
+    if not MEMORY_ID:
+        return None
+
+    # AgentCoreMemoryConfig rejects None; OAuth/CUSTOM_JWT callers can reach us
+    # without a runtime session header, so synthesize one when absent.
+    session_id = session_id or uuid.uuid4().hex
+
+    retrieval_config = {
+        f&quot;/users/{actor_id}/facts&quot;: RetrievalConfig(top_k=3, relevance_score=0.2),
+        f&quot;/users/{actor_id}/preferences&quot;: RetrievalConfig(top_k=3, relevance_score=0.2),
+        f&quot;/episodes/{actor_id}/{session_id}&quot;: RetrievalConfig(top_k=5, relevance_score=0.2),
+        f&quot;/summaries/{actor_id}&quot;: RetrievalConfig(top_k=3, relevance_score=0.2),
+    }
+
+    return AgentCoreMemorySessionManager(
+        AgentCoreMemoryConfig(
+            memory_id=MEMORY_ID,
+            session_id=session_id,
+            actor_id=actor_id,
+            retrieval_config=retrieval_config,
+        ),
+        REGION
+    )
+</code></pre></div>
+<p><code>AWS_REGION</code> 由 Runtime 自动设置。session manager 在内部调用的 Memory API：Agent 创建时 ListEvents（恢复本 session 的历史），每条消息 CreateEvent，每轮用户消息后对上面 4 个 namespace 各一次 RetrieveMemoryRecords。</p>
+<p><strong><code>main.py</code>（相关部分）</strong>——导入、工具、系统提示：</p>
+<div class="codeblock"><pre><code class="language-python">from strands import Agent, tool
+from strands.agent.conversation_manager.null_conversation_manager import NullConversationManager
+from bedrock_agentcore.runtime import BedrockAgentCoreApp
+from model.load import load_model
+from memory.session import get_memory_session_manager
+from customer_service_tools import lookup_customer, get_order_history, process_refund
+
+app = BedrockAgentCoreApp()          # AgentCore Runtime 的 HTTP 服务（/invocations、/ping，端口 8080）
+log = app.logger
+
+DEFAULT_SYSTEM_PROMPT = &quot;&quot;&quot;You are a customer service agent for an online electronics store.
+Be helpful, professional, and concise. Use the available tools to look up customer
+information and process requests.
+
+Important guidelines:
+- Always ask for the customer ID first if you don't have it (unless it is already known from context).
+- Use tool data to answer questions, don't ask for info you already have.
+- Follow the user's known preferences (language, format) if provided.&quot;&quot;&quot;
+
+tools = [lookup_customer, get_order_history, process_refund]
+</code></pre></div>
+<p>系统提示里"没有客户 ID 就先问"是检查 ①③④ 的观察点：agent 是否追问 ID，取决于 Memory 有没有提供上下文。</p>
+<p>agent 工厂：每个 (session, actor) 组合缓存一个 Agent，挂上 Memory session manager。<code>NullConversationManager</code> 表示不在进程内裁剪历史：</p>
+<div class="codeblock"><pre><code class="language-python">def _make_conversation_manager():
+    return NullConversationManager()
+
+def agent_factory():
+    cache = {}
+    def get_or_create_agent(session_id, user_id):
+        _actor_id = user_id
+        key = f&quot;{session_id}/{_actor_id}&quot;
+        if key not in cache:
+            cache[key] = Agent(
+                model=load_model(),
+                session_manager=get_memory_session_manager(session_id, _actor_id),
+                conversation_manager=_make_conversation_manager(),
+                system_prompt=DEFAULT_SYSTEM_PROMPT,
+                tools=tools,
+                hooks=[
+                ],
+            )
+        return cache[key]
+    return get_or_create_agent
+get_or_create_agent = agent_factory()
+</code></pre></div>
+<p>Runtime 入口：session id 来自 Runtime（调用方传的 <code>runtimeSessionId</code>，Runtime 放进 <code>context.session_id</code>），actor id 来自请求 payload 的 <code>actor_id</code>；然后以流式事件（SSE）返回模型输出：</p>
+<div class="codeblock"><pre><code class="language-python">@app.entrypoint
+async def invoke(payload, context):
+    log.info(&quot;Invoking Agent.....&quot;)
+
+    session_id = getattr(context, 'session_id', 'default-session')
+    # The template read context.user_id, but RequestContext (bedrock-agentcore 1.26) has no such field, so every
+    # caller became &quot;default-user&quot; and shared one memory. The demo takes the actor from the payload; the caller is an
+    # IAM-authenticated backend that must set it from the end user's verified identity.
+    user_id = payload.get(&quot;actor_id&quot;) if isinstance(payload, dict) and payload.get(&quot;actor_id&quot;) else 'default-user'
+    agent = get_or_create_agent(session_id, user_id)
+
+    prompt = _extract_prompt(payload)
+
+    async for event in agent.stream_async(
+        prompt,
+    ):
+        if not isinstance(event, dict) or &quot;event&quot; not in event:
+            continue
+        cbs = event[&quot;event&quot;].get(&quot;contentBlockStart&quot;)
+        if cbs is not None and not cbs.get(&quot;start&quot;):
+            continue
+        yield event
+
+
+if __name__ == &quot;__main__&quot;:
+    app.run()
+</code></pre></div>
+<p><code>_extract_prompt</code>（未列出）接受三种 payload：<code>{"prompt": "..."}</code>、<code>{"messages": [...]}</code>、<code>{"tool_results": [...]}</code>，本示例只用 <code>prompt</code>。<code>main.py</code> 里另有几个处理内联函数工具的辅助函数，本示例不用。</p>
+<div class="callout bad"><b>actor 必须来自已验证的身份</b>
+<p>actorId 决定事件写到哪里、检索哪个 namespace（<code>/users/{actorId}/...</code>），而服务完全信任传入的 actorId。本示例的 Runtime 用 IAM（SigV4）入站鉴权，只有你的后端能调用；后端必须根据<strong>已验证的终端用户身份</strong>（例如登录 JWT 的 <code>sub</code>）填写 <code>actor_id</code>，绝不能把用户自己提交的值原样转发，否则用户可以冒充他人读取记忆。没有 <code>actor_id</code> 时所有人都会落到 <code>default-user</code>，共享同一份记忆。</p>
+</div>
+<p><strong><code>customer_service_tools.py</code></strong>——mock 数据（上面的场景表）和 3 个 Strands <code>@tool</code>。以 <code>lookup_customer</code> 为例：</p>
+<div class="codeblock"><pre><code class="language-python">from strands import tool
+
+CUSTOMERS = {
+    &quot;C-1001&quot;: {&quot;name&quot;: &quot;Sarah Johnson&quot;, &quot;email&quot;: &quot;sarah.johnson@email.com&quot;, &quot;phone&quot;: &quot;555-0142&quot;, &quot;account_status&quot;: &quot;active&quot;},
+    &quot;C-1002&quot;: {&quot;name&quot;: &quot;Mike Chen&quot;, &quot;email&quot;: &quot;mike.chen@email.com&quot;, &quot;phone&quot;: &quot;555-0198&quot;, &quot;account_status&quot;: &quot;active&quot;},
+}
+
+@tool
+def lookup_customer(customer_id: str) -&gt; str:
+    &quot;&quot;&quot;Look up a customer by their ID.
+
+    Args:
+        customer_id: The customer ID (e.g. C-1001)
+    &quot;&quot;&quot;
+    customer = CUSTOMERS.get(customer_id)
+    if not customer:
+        return f&quot;No customer found with ID {customer_id}&quot;
+    return (
+        f&quot;Customer: {customer['name']}\n&quot;
+        f&quot;Email: {customer['email']}\n&quot;
+        f&quot;Phone: {customer['phone']}\n&quot;
+        f&quot;Account Status: {customer['account_status']}&quot;
+    )
+</code></pre></div>
+<p><code>get_order_history(customer_id)</code> 从 <code>ORDERS</code> 字典返回每笔订单一行（订单号、商品、金额、状态、日期、物流号）；<code>process_refund(order_id, amount)</code> 不做任何事，只返回 <code>Refund of $&lt;amount&gt; processed for order &lt;order_id&gt;. Expect 3-5 business days.</code>。工具的输入和返回也会写进事件，所以客户资料会被抽取进长期记忆（见 <a href="#faq">常见问题</a>）。</p>
+<p><strong><code>requirements.txt</code></strong>（顶层依赖；完整锁定版本在 <code>requirements.lock</code>，镜像按它安装）：</p>
+<div class="codeblock"><pre><code class="language-text"># Top-level dependencies of the sample agent; the full resolved set is in requirements.lock (used by the Dockerfile).
+aws-opentelemetry-distro==0.24.0
+bedrock-agentcore[strands-agents]==1.26.0
+strands-agents[openai]==1.63.0
+botocore[crt]==1.44.3
+</code></pre></div>
+<p><code>bedrock-agentcore</code> 提供 <code>BedrockAgentCoreApp</code> 和 Strands Memory session manager；<code>strands-agents[openai]</code> 带 <code>OpenAIModel</code>；<code>aws-opentelemetry-distro</code> 提供 <code>opentelemetry-instrument</code>，把 trace 送进 AgentCore 可观测性。</p>
+<p><strong><code>Dockerfile</code></strong>——三处改动之一是中间那两行 <code>COPY sdk</code> / <code>pip install</code>：</p>
+<div class="codeblock"><pre><code class="language-dockerfile"># Build from the repo root:  docker build --platform linux/arm64 -f examples/memory-cs-agent/Dockerfile .
+# (or scripts/build-images.sh in China-region CodeBuild). AgentCore Runtime requires ARM64.
+ARG BASE_IMAGE=public.ecr.aws/docker/library/python:3.12-slim
+FROM ${BASE_IMAGE}
+ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+WORKDIR /app
+COPY examples/memory-cs-agent/requirements.lock .
+RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} -r requirements.lock
+# China regions only: route Memory calls to the self-hosted service (active when AGENTCORE_CN_MEMORY_ENDPOINT is set)
+COPY sdk /tmp/agentcore-cn
+RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} /tmp/agentcore-cn &amp;&amp; rm -rf /tmp/agentcore-cn
+COPY examples/memory-cs-agent/ .
+EXPOSE 8080
+CMD [&quot;opentelemetry-instrument&quot;, &quot;python&quot;, &quot;main.py&quot;]
+</code></pre></div>
+<p>构建上下文是仓库根目录，因为要把 <code>sdk/</code>（<code>agentcore-cn</code> 源码）复制进镜像。<code>PIP_INDEX_URL</code> 默认用国内 PyPI 镜像；基础镜像拉不到时用 <code>--build-arg BASE_IMAGE=...</code> 指向同步到中国区 ECR 的镜像。</p>
+<p><strong><code>create_memory.py</code>（完整）</strong>——建一个带 4 个策略的 memory。<code>{actorId}</code> / <code>{sessionId}</code> 是 namespace 模板，服务按每个事件的 actor 和 session 替换；episodic 策略的 <code>reflectionConfiguration</code> 把跨会话的反思洞察写到 <code>/episodes/{actorId}</code>：</p>
+<div class="codeblock"><pre><code class="language-python">&quot;&quot;&quot;Create (or reuse) the Memory used by the customer service agent, with the same four strategies the agentcore CLI
+template declares for a long- and short-term memory project.
+
+    python create_memory.py --region &lt;region&gt; [--name CsAgentMemory] [--expiry-days 30]
+
+Prints the memory id: set it on the Runtime as MEMORY_CSAGENTMEMORY_ID. In China regions run it where the self-hosted
+Memory service is reachable, with agentcore-cn installed and AGENTCORE_CN_MEMORY_ENDPOINT set.
+&quot;&quot;&quot;
+
+import argparse
+
+from bedrock_agentcore.memory import MemoryClient
+
+STRATEGIES = [
+    {&quot;semanticMemoryStrategy&quot;: {&quot;name&quot;: &quot;CsAgentMemory_Semantic&quot;, &quot;namespaces&quot;: [&quot;/users/{actorId}/facts&quot;]}},
+    {&quot;userPreferenceMemoryStrategy&quot;: {&quot;name&quot;: &quot;CsAgentMemory_Userpreference&quot;, &quot;namespaces&quot;: [&quot;/users/{actorId}/preferences&quot;]}},
+    {&quot;summaryMemoryStrategy&quot;: {&quot;name&quot;: &quot;CsAgentMemory_Summarization&quot;, &quot;namespaces&quot;: [&quot;/summaries/{actorId}/{sessionId}&quot;]}},
+    {&quot;episodicMemoryStrategy&quot;: {&quot;name&quot;: &quot;CsAgentMemory_Episodic&quot;, &quot;namespaces&quot;: [&quot;/episodes/{actorId}/{sessionId}&quot;],
+                                &quot;reflectionConfiguration&quot;: {&quot;namespaces&quot;: [&quot;/episodes/{actorId}&quot;]}}},
+]
+
+p = argparse.ArgumentParser()
+p.add_argument(&quot;--name&quot;, default=&quot;CsAgentMemory&quot;)
+p.add_argument(&quot;--region&quot;, required=True)
+p.add_argument(&quot;--expiry-days&quot;, type=int, default=30)
+args = p.parse_args()
+memory = MemoryClient(region_name=args.region).create_or_get_memory(
+    name=args.name, strategies=STRATEGIES, event_expiry_days=args.expiry_days)
+print(memory[&quot;id&quot;])
+</code></pre></div>
+<p><code>create_or_get_memory</code> 调用 CreateMemory；同名 memory 已存在时服务返回 <code>ValidationException</code>，SDK 随即用 ListMemories 找到并返回已有的那个，所以脚本可以重复执行。<code>event_expiry_days</code> 是短期事件保留天数（3–365），长期记录不受影响。</p>
+<h3 id="prepare">准备：本机环境与 VPC 内访问</h3>
+<p><strong>前提</strong>：已按 <a href="deploy.html">部署手册</a> 部署 Memory 服务（<code>-c memoryAcceptanceHost=true</code>），拿到 <code>&lt;MemoryEndpoint&gt;</code> 和 <code>&lt;AcceptanceHostId&gt;</code>；<code>&lt;模型端点&gt;</code> 能从 VPC 私有子网访问，API key 存在 <code>&lt;secret-name&gt;</code> 的 <code>LLM_API_KEY</code> 键里（部署手册第 2 步）。</p>
+<p><strong>本机环境</strong>（所有步骤共用）：</p>
+<div class="codeblock"><pre><code class="language-bash">cd &lt;repo&gt;
+python3 -m venv .venv &amp;&amp; source .venv/bin/activate
+pip install &quot;bedrock-agentcore[strands-agents]&quot; boto3 ./sdk   # ./sdk 即 agentcore-cn
+export AWS_PROFILE=&lt;cn-profile&gt;       # 必须是 assumed-role 身份（SSO 角色等），IAM 用户会被 Memory 服务拒绝
+export DEMO_REGION=cn-northwest-1     # 调用脚本读这个变量；不用 AWS_REGION，因为很多工具会改写它
+</code></pre></div>
+<p><strong>哪些步骤要在 VPC 内执行</strong>：凡是调 Memory API 的（S2 建 memory、S6 查记录、S9 删 memory），因为 <code>&lt;MemoryEndpoint&gt;</code> 只在 VPC 内可达。调 Runtime、IAM、EC2、CloudWatch Logs 的步骤在本机直接执行。进入 VPC 有两种方式：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>方式</th>
+<th>做法</th>
+<th>适合</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A. 端口转发（推荐）</td>
+<td>用 SSM 把本机 <code>localhost:18080</code> 转发到 ALB 的 80 端口，代码在本机跑</td>
+<td>本机凭证是 assumed-role 身份（SSO 角色或 <code>aws sts assume-role</code> 的临时凭证）。IAM 用户的长期 key 不在默认允许列表里，调用会返回 403</td>
+</tr>
+<tr>
+<td>B. 登录验收主机</td>
+<td><code>aws ssm start-session</code> 登录主机，在主机上跑</td>
+<td>本机只有 IAM 用户凭证，或装不了 Session Manager 插件时；主机角色在默认允许列表内</td>
+</tr>
+</tbody>
+</table></div>
+<p>方式 A：本机先装 Session Manager 插件（<code>session-manager-plugin</code>），然后<strong>另开一个终端</strong>保持运行：</p>
+<div class="codeblock"><pre><code class="language-bash"># 终端 2：&lt;ALB 主机名&gt; 是 &lt;MemoryEndpoint&gt; 去掉 http:// 之后的部分
+aws ssm start-session --target &lt;AcceptanceHostId&gt; \
+  --document-name AWS-StartPortForwardingSessionToRemoteHost \
+  --parameters '{&quot;host&quot;:[&quot;&lt;ALB 主机名&gt;&quot;],&quot;portNumber&quot;:[&quot;80&quot;],&quot;localPortNumber&quot;:[&quot;18080&quot;]}' \
+  --region cn-northwest-1 --profile &lt;cn-profile&gt;
+</code></pre></div>
+<p>SSM 文档 <code>AWS-StartPortForwardingSessionToRemoteHost</code> 让验收主机作为跳板，把本机 18080 端口的 TCP 流量转到 ALB 的 80 端口；本地只监听 127.0.0.1，ALB 仍是内网。回到原终端：</p>
+<div class="codeblock"><pre><code class="language-bash">curl -s http://localhost:18080/ping                       # {&quot;status&quot;:&quot;Healthy&quot;}，不需要认证
+export AGENTCORE_CN_MEMORY_ENDPOINT=http://localhost:18080 # 本机进程里的 Memory 调用改写到转发端口
+</code></pre></div>
+<p>方式 B：</p>
+<div class="codeblock"><pre><code class="language-bash">aws ssm start-session --target &lt;AcceptanceHostId&gt; --region cn-northwest-1 --profile &lt;cn-profile&gt;
+# 以下在主机上执行（Amazon Linux 2023，经 NAT 出网）
+sudo dnf install -y python3.12 python3.12-pip git
+git clone https://github.com/aws-samples/sample-agentcore-china-regions-memory.git repo &amp;&amp; cd repo
+python3.12 -m venv .venv &amp;&amp; source .venv/bin/activate
+pip install -i https://mirrors.aliyun.com/pypi/simple/ &quot;bedrock-agentcore[strands-agents]&quot; boto3 ./sdk   # 经 NAT 访问 pypi.org 很慢
+export AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;
+</code></pre></div>
+<p>主机用自己的实例角色（本账号的 assumed-role，在默认允许列表内），不需要 <code>AWS_PROFILE</code>。主机访问不了 GitHub 时，只需要 <code>sdk/</code> 和 <code>examples/</code> 两个目录：在本机用 <code>git archive HEAD sdk examples | gzip | base64</code> 打包，经 <code>aws ssm send-command</code>（<code>AWS-RunShellScript</code>）在主机上 <code>base64 -d | tar xz</code> 还原，或用你自己的文件传输方式。不要用 S3 预签名 URL 或匿名对象 URL 中转：未做 ICP 备案的中国区账号访问它们返回 401，而且主机角色没有 S3 读权限。</p>
+<h3 id="s1">S1. 构建 agent 镜像</h3>
+<p><strong>目的</strong>：把 <code>examples/memory-cs-agent</code> 构建成 ARM64 镜像（AgentCore Runtime 只运行 ARM64），推送到 ECR <code>agentcore-cn/memory-cs-agent:&lt;tag&gt;</code>。</p>
+<p><strong>命令</strong>（本机没有 Docker 时，用区内 CodeBuild）：</p>
+<div class="codeblock"><pre><code class="language-bash">cd &lt;repo&gt;
+AWS_PROFILE=&lt;cn-profile&gt; AWS_REGION=cn-northwest-1 scripts/build-images.sh &lt;tag&gt;
+aws ecr describe-images --repository-name agentcore-cn/memory-cs-agent --image-ids imageTag=&lt;tag&gt; \
+  --query 'imageDetails[0].imagePushedAt' --region cn-northwest-1 --profile &lt;cn-profile&gt;
+</code></pre></div>
+<p><strong>说明</strong>：<code>scripts/build-images.sh</code> 依赖部署手册第 3 步建好的 <code>agentcore-cn-build</code> 栈，依次做：</p>
+<ol>
+<li>从栈输出读取源码桶 <code>SourceBucket</code> 和两个 CodeBuild 项目 <code>X86Project</code> / <code>ArmProject</code>；</li>
+<li>把仓库里 git 跟踪的文件（含未提交改动）打成 <code>source.zip</code>，<code>aws s3 cp</code> 到源码桶；</li>
+<li><code>aws codebuild start-build</code> 为每组镜像启动一个构建：组件镜像（含 Memory 服务）和示例 agent 镜像（固定用 ARM 项目，含 <code>memory-cs-agent</code>）。每个构建按 <code>仓库|Dockerfile|上下文</code> 列表执行 <code>docker build</code> 并推送到 ECR <code>agentcore-cn/&lt;name&gt;:&lt;tag&gt;</code>；</li>
+<li>每 20 秒用 <code>batch-get-builds</code> 查一次状态，任一构建失败就打印 CodeBuild 日志最后 40 行并退出。</li>
+</ol>
+<p>脚本一次构建所有镜像；部署 Memory 服务时已经跑过的话，直接用那次的 <code>&lt;tag&gt;</code>。每次构建用一个新 tag（不传时默认 git 短哈希）。</p>
+<p>本机有 Docker 时也可以只构建这一个镜像（ECR 仓库已由 build 栈创建）：</p>
+<div class="codeblock"><pre><code class="language-bash">cd &lt;repo&gt;
+REPO=&lt;account-id&gt;.dkr.ecr.cn-northwest-1.amazonaws.com.cn/agentcore-cn/memory-cs-agent
+docker build --platform linux/arm64 -f examples/memory-cs-agent/Dockerfile -t $REPO:&lt;tag&gt; .
+aws ecr get-login-password --region cn-northwest-1 --profile &lt;cn-profile&gt; | \
+  docker login --username AWS --password-stdin &lt;account-id&gt;.dkr.ecr.cn-northwest-1.amazonaws.com.cn
+docker push $REPO:&lt;tag&gt;
+</code></pre></div>
+<p><strong>预期结果</strong>：脚本为每个构建各打印一行 <code>&lt;build-id&gt;: SUCCEEDED</code>，最后打印一行以 <code>done. deploy: …</code> 开头的提示；<code>describe-images</code> 返回推送时间。镜像 URI 是 <code>&lt;account-id&gt;.dkr.ecr.cn-northwest-1.amazonaws.com.cn/agentcore-cn/memory-cs-agent:&lt;tag&gt;</code>。实测所有构建均成功。</p>
+<h3 id="s2">S2. 创建 Memory</h3>
+<p><strong>目的</strong>：在自建服务里建客服 agent 用的 memory（4 个策略），拿到 memory id。</p>
+<p><strong>命令</strong>（在 VPC 内：方式 A 在本机、端口转发保持运行；方式 B 在验收主机上）：</p>
+<div class="codeblock"><pre><code class="language-bash">cd &lt;repo&gt;/examples/memory-cs-agent
+python create_memory.py --region cn-northwest-1
+export MEMORY_ID=&lt;上一行打印的 memory id&gt;        # S6、S9 用
+</code></pre></div>
+<p><strong>说明</strong>：运行的就是上面 <a href="#code">代码</a> 里的 <code>create_memory.py</code>。进程启动时 <code>agentcore-cn</code> 自动加载，<code>MemoryClient</code> 发出的 CreateMemory 请求（控制面 <code>bedrock-agentcore-control</code>）在签名前被改写到 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code>，并带上身份头；服务验证调用方在允许列表内后，同步建好 memory 和 4 个策略。<code>--region</code> 必须传，它只决定客户端预签名用的 STS 区域；memory ARN 的区域和分区由服务端的 <code>AWS_REGION</code> 决定。<code>--expiry-days</code> 可选，默认 30（短期事件保留天数）。</p>
+<p><strong>预期结果</strong>：打印一行 <code>CsAgentMemory-&lt;10 位字母数字&gt;</code>。memory 返回时已是 <code>ACTIVE</code>（本服务控制面同步完成，不需要等待）。2026-11-13 实测：4 个策略，立即 <code>ACTIVE</code>。</p>
+<h3 id="s3">S3. 创建执行角色和 Runtime</h3>
+<p><strong>目的</strong>：为 agent 建执行角色，再用 S1 的镜像建一个 VPC 模式的 Runtime，注入 Memory 端点、memory id 和模型配置。以下命令都在本机执行（调的是 IAM、EC2 和原生 AgentCore 控制面，不经过 Memory 服务）。</p>
+<h4 id="3a-执行角色">3a. 执行角色</h4>
+<p>信任策略：允许 AgentCore Runtime 服务（<code>bedrock-agentcore.amazonaws.com</code>）代入这个角色，并用 <code>aws:SourceAccount</code> 限定为本账号：</p>
+<div class="codeblock"><pre><code class="language-bash">cat &gt; trust.json &lt;&lt;'EOF'
+{
+  &quot;Version&quot;: &quot;2012-10-17&quot;,
+  &quot;Statement&quot;: [{
+    &quot;Effect&quot;: &quot;Allow&quot;,
+    &quot;Principal&quot;: {&quot;Service&quot;: &quot;bedrock-agentcore.amazonaws.com&quot;},
+    &quot;Action&quot;: &quot;sts:AssumeRole&quot;,
+    &quot;Condition&quot;: {&quot;StringEquals&quot;: {&quot;aws:SourceAccount&quot;: &quot;&lt;account-id&gt;&quot;}}
+  }]
+}
+EOF
+aws iam create-role --role-name memory-cs-agent-runtime \
+  --assume-role-policy-document file://trust.json --query Role.Arn --output text \
+  --region cn-northwest-1 --profile &lt;cn-profile&gt;
+</code></pre></div>
+<p>IAM 角色名在账号内全局唯一；3b 的安全组名在 VPC 内唯一（复用的 VPC 里可能已有 <code>memory-cs-agent-runtime</code>）；3c 的 Runtime 名在区域内唯一。部署第二套示例（同账号另一个区域，或同区域再来一套）时，三者加同一个后缀（如 <code>-cnn1</code>，Runtime 名用 <code>--name memory_cs_agent_cnn1</code>），下面的命令和 S3c 的 <code>--role-arn</code>、S9 的删除命令相应替换。</p>
+<p>权限策略：拉取 ECR 镜像、写 CloudWatch Logs、X-Ray 和 <code>bedrock-agentcore</code> 命名空间的指标（可观测性）、获取工作负载访问令牌（Runtime 的 Identity 能力）、读取模型 secret：</p>
+<div class="codeblock"><pre><code class="language-bash">cat &gt; policy.json &lt;&lt;'EOF'
+{
+  &quot;Version&quot;: &quot;2012-10-17&quot;,
+  &quot;Statement&quot;: [
+    {&quot;Effect&quot;: &quot;Allow&quot;, &quot;Action&quot;: [&quot;ecr:BatchGetImage&quot;, &quot;ecr:GetDownloadUrlForLayer&quot;],
+     &quot;Resource&quot;: &quot;arn:aws-cn:ecr:cn-northwest-1:&lt;account-id&gt;:repository/*&quot;},
+    {&quot;Effect&quot;: &quot;Allow&quot;, &quot;Action&quot;: &quot;ecr:GetAuthorizationToken&quot;, &quot;Resource&quot;: &quot;*&quot;},
+    {&quot;Effect&quot;: &quot;Allow&quot;, &quot;Action&quot;: [&quot;logs:CreateLogGroup&quot;, &quot;logs:CreateLogStream&quot;, &quot;logs:PutLogEvents&quot;,
+                                   &quot;logs:DescribeLogStreams&quot;, &quot;logs:DescribeLogGroups&quot;], &quot;Resource&quot;: &quot;*&quot;},
+    {&quot;Effect&quot;: &quot;Allow&quot;, &quot;Action&quot;: [&quot;xray:PutTraceSegments&quot;, &quot;xray:PutTelemetryRecords&quot;,
+                                   &quot;xray:GetSamplingRules&quot;, &quot;xray:GetSamplingTargets&quot;], &quot;Resource&quot;: &quot;*&quot;},
+    {&quot;Effect&quot;: &quot;Allow&quot;, &quot;Action&quot;: &quot;cloudwatch:PutMetricData&quot;, &quot;Resource&quot;: &quot;*&quot;,
+     &quot;Condition&quot;: {&quot;StringEquals&quot;: {&quot;cloudwatch:namespace&quot;: &quot;bedrock-agentcore&quot;}}},
+    {&quot;Effect&quot;: &quot;Allow&quot;, &quot;Action&quot;: [&quot;bedrock-agentcore:GetWorkloadAccessToken&quot;,
+                                   &quot;bedrock-agentcore:GetWorkloadAccessTokenForJWT&quot;,
+                                   &quot;bedrock-agentcore:GetWorkloadAccessTokenForUserId&quot;], &quot;Resource&quot;: &quot;*&quot;},
+    {&quot;Effect&quot;: &quot;Allow&quot;, &quot;Action&quot;: &quot;secretsmanager:GetSecretValue&quot;,
+     &quot;Resource&quot;: &quot;arn:aws-cn:secretsmanager:cn-northwest-1:&lt;account-id&gt;:secret:&lt;secret-name&gt;-*&quot;}
+  ]
+}
+EOF
+aws iam put-role-policy --role-name memory-cs-agent-runtime --policy-name inline \
+  --policy-document file://policy.json --region cn-northwest-1 --profile &lt;cn-profile&gt;
+rm trust.json policy.json
+</code></pre></div>
+<p>secret ARN 末尾的 <code>-*</code> 匹配 Secrets Manager 自动追加的 6 位随机后缀。ECR 资源可以收紧到 <code>repository/agentcore-cn/memory-cs-agent</code>。</p>
+<p><strong>不需要</strong> Bedrock 权限（模型走 OpenAI 兼容端点），也<strong>不需要</strong>任何 Memory 的 IAM 权限：自建服务不评估 IAM 策略，它只用身份头确认调用方是 <code>assumed-role/memory-cs-agent-runtime/...</code>，再与允许列表比对（默认 <code>assumed-role/*</code> 已包含；收紧允许列表时要把这个角色加进 <code>memoryAllowedPrincipals</code>）。预签名 STS <code>GetCallerIdentity</code> 本身也不需要权限。</p>
+<h4 id="3b-子网和安全组">3b. 子网和安全组</h4>
+<p>Runtime 要放进 Memory 服务所在 VPC 的<strong>私有子网</strong>（有 NAT 出网：拉镜像、写日志、调模型端点和 STS）。foundation 栈新建的 VPC 可以按标签查到：</p>
+<div class="codeblock"><pre><code class="language-bash">VPC_ID=$(aws ec2 describe-vpcs --region cn-northwest-1 --profile &lt;cn-profile&gt; \
+  --filters Name=tag:aws:cloudformation:stack-name,Values=agentcore-cn-foundation \
+  --query 'Vpcs[0].VpcId' --output text)
+aws ec2 describe-subnets --region cn-northwest-1 --profile &lt;cn-profile&gt; \
+  --filters Name=vpc-id,Values=$VPC_ID Name=tag:aws-cdk:subnet-type,Values=Private \
+  --query 'Subnets[].SubnetId' --output text             # 记为 &lt;private-subnet-1&gt; &lt;private-subnet-2&gt;
+aws ec2 create-security-group --group-name memory-cs-agent-runtime --description &quot;memory-cs-agent runtime&quot; \
+  --vpc-id $VPC_ID --query GroupId --output text --region cn-northwest-1 --profile &lt;cn-profile&gt;   # 记为 &lt;runtime-sg&gt;
+</code></pre></div>
+<p>复用已有 VPC（<code>-c vpcId=...</code>）时，标签过滤不适用，直接填那个 VPC 的私有子网。新建的安全组默认没有入站规则、允许全部出站，正好满足要求：Runtime 只需主动访问 ALB 的 80 端口，ALB 的安全组已放行整个 VPC CIDR，不用改。</p>
+<h4 id="3c-创建-runtime">3c. 创建 Runtime</h4>
+<p>用 <code>examples/memory-cs-agent/deploy/create_runtime.py</code>（boto3）创建并等待 <code>READY</code>：</p>
+<div class="codeblock"><pre><code class="language-python">&quot;&quot;&quot;Create the VPC-mode AgentCore Runtime for the customer service agent and wait until READY.
+
+    python create_runtime.py --region cn-northwest-1 --image &lt;ecr-uri&gt;:&lt;tag&gt; --role-arn &lt;role-arn&gt; \
+        --subnets &lt;private-subnet-1&gt; &lt;private-subnet-2&gt; --security-group &lt;runtime-sg&gt; \
+        --env AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt; --env MEMORY_CSAGENTMEMORY_ID=&lt;memory-id&gt; \
+        --env MODEL_PROVIDER=openai --env MODEL_BASE_URL=&lt;model-endpoint&gt; --env MODEL_ID=&lt;chat-model&gt; \
+        --env MODEL_SECRET_NAME=&lt;secret-name&gt;
+
+CreateAgentRuntime reports an invalid --role-arn as AccessDeniedException (&quot;not authorized to perform:
+bedrock-agentcore:CreateAgentRuntime&quot;), not as a validation error, so check the role ARN first when you see it.
+&quot;&quot;&quot;
+
+import argparse
+import time
+
+import boto3
+from botocore.config import Config
+
+p = argparse.ArgumentParser()
+p.add_argument(&quot;--region&quot;, required=True)
+p.add_argument(&quot;--name&quot;, default=&quot;memory_cs_agent&quot;)
+p.add_argument(&quot;--image&quot;, required=True)
+p.add_argument(&quot;--role-arn&quot;, required=True)
+p.add_argument(&quot;--subnets&quot;, nargs=&quot;+&quot;, required=True)
+p.add_argument(&quot;--security-group&quot;, required=True)
+p.add_argument(&quot;--env&quot;, action=&quot;append&quot;, default=[], help=&quot;KEY=VALUE, repeatable&quot;)
+args = p.parse_args()
+
+control = boto3.client(&quot;bedrock-agentcore-control&quot;, region_name=args.region,
+                       config=Config(retries={&quot;max_attempts&quot;: 10, &quot;mode&quot;: &quot;standard&quot;}))   # ride out transient network errors
+runtime = control.create_agent_runtime(
+    agentRuntimeName=args.name,
+    agentRuntimeArtifact={&quot;containerConfiguration&quot;: {&quot;containerUri&quot;: args.image}},
+    roleArn=args.role_arn,
+    networkConfiguration={&quot;networkMode&quot;: &quot;VPC&quot;,
+                          &quot;networkModeConfig&quot;: {&quot;subnets&quot;: args.subnets, &quot;securityGroups&quot;: [args.security_group]}},
+    environmentVariables=dict(kv.split(&quot;=&quot;, 1) for kv in args.env),
+)
+print(&quot;created&quot;, runtime[&quot;agentRuntimeId&quot;])
+while (status := control.get_agent_runtime(agentRuntimeId=runtime[&quot;agentRuntimeId&quot;])[&quot;status&quot;]) not in (&quot;READY&quot;, &quot;CREATE_FAILED&quot;):
+    time.sleep(15)
+print(status, runtime[&quot;agentRuntimeArn&quot;])
+</code></pre></div>
+<div class="codeblock"><pre><code class="language-bash">python examples/memory-cs-agent/deploy/create_runtime.py --region cn-northwest-1 \
+  --image &lt;account-id&gt;.dkr.ecr.cn-northwest-1.amazonaws.com.cn/agentcore-cn/memory-cs-agent:&lt;tag&gt; \
+  --role-arn arn:aws-cn:iam::&lt;account-id&gt;:role/memory-cs-agent-runtime \
+  --subnets &lt;private-subnet-1&gt; &lt;private-subnet-2&gt; --security-group &lt;runtime-sg&gt; \
+  --env AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt; --env MEMORY_CSAGENTMEMORY_ID=&lt;memory-id&gt; \
+  --env MODEL_PROVIDER=openai --env MODEL_BASE_URL=&lt;模型端点&gt; --env MODEL_ID=&lt;chat-model&gt; \
+  --env MODEL_SECRET_NAME=&lt;secret-name&gt;
+# 输出：created &lt;runtime-id&gt;，然后 READY arn:aws-cn:bedrock-agentcore:cn-northwest-1:&lt;account-id&gt;:runtime/&lt;runtime-id&gt;
+</code></pre></div>
+<div class="callout warn"><b>CreateAgentRuntime 返回 AccessDenied 时先查 --role-arn</b>
+<p><code>--role-arn</code> 无效（拼错、角色不存在）时，<code>CreateAgentRuntime</code> 返回的是 <code>AccessDeniedException ... not authorized to perform: bedrock-agentcore:CreateAgentRuntime</code>，而不是参数错误，很容易误以为是自己的权限不够。zsh 里用变量拼 ARN 时要写成 <code>${ACCT}:role/...</code>：<code>$ACCT:role</code> 会被 zsh 当成 <code>:r</code> 修饰符，拼出 <code>...&lt;account-id&gt;ole/...</code>。</p>
+</div>
+<p>这是原生 AgentCore 控制面的调用（Runtime 不是 Memory 操作，不经过 <code>agentcore-cn</code>）。环境变量的含义：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>变量</th>
+<th>读取者</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>AGENTCORE_CN_MEMORY_ENDPOINT</code></td>
+<td><code>agentcore-cn</code></td>
+<td>真正的 <code>&lt;MemoryEndpoint&gt;</code>（Runtime 在 VPC 内），不是本机的转发地址</td>
+</tr>
+<tr>
+<td><code>MEMORY_CSAGENTMEMORY_ID</code></td>
+<td><code>memory/session.py</code></td>
+<td>S2 的 memory id</td>
+</tr>
+<tr>
+<td><code>MODEL_PROVIDER</code> / <code>MODEL_BASE_URL</code> / <code>MODEL_ID</code> / <code>MODEL_SECRET_NAME</code></td>
+<td><code>model/load.py</code></td>
+<td>用 OpenAI 兼容端点、端点地址、模型名、存 API key 的 secret</td>
+</tr>
+</tbody>
+</table></div>
+<p>记下返回的 <code>&lt;runtime-id&gt;</code> 和 Runtime ARN，等它变为 <code>READY</code>（通常几分钟）：</p>
+<div class="codeblock"><pre><code class="language-bash">aws bedrock-agentcore-control get-agent-runtime --agent-runtime-id &lt;runtime-id&gt; \
+  --query status --output text --region cn-northwest-1 --profile &lt;cn-profile&gt;      # CREATING → READY
+export RUNTIME_ARN=&lt;Runtime ARN&gt;     # arn:aws-cn:bedrock-agentcore:cn-northwest-1:&lt;account-id&gt;:runtime/&lt;runtime-id&gt;
+</code></pre></div>
+<p>状态变成 <code>CREATE_FAILED</code> 时，<code>get-agent-runtime</code> 返回的 <code>failureReason</code> 说明原因（常见：角色刚建好还没生效、镜像不是 ARM64）。</p>
+<p><strong>快捷方式</strong>：<code>tests/live/runtime_testbed.py setup</code> 用 boto3 一次完成 3a–3c（按上面的标签找子网、建安全组 <code>agentcore-cn-test-runtime</code>、建同样权限的角色 <code>agentcore-cn-test-runtime</code>、创建 Runtime 并轮询到 <code>READY</code>，状态写入 <code>tests/live/.runtime.json</code>）。它授予的 secret 权限是 <code>agentcore-cn/model-*</code>，用其他 secret 名时要改代码：</p>
+<div class="codeblock"><pre><code class="language-bash">cd &lt;repo&gt;/tests/live
+AWS_PROFILE=&lt;cn-profile&gt; AWS_REGION=cn-northwest-1 RUNTIME_NAME=memory_cs_agent python runtime_testbed.py setup \
+  --image &lt;account-id&gt;.dkr.ecr.cn-northwest-1.amazonaws.com.cn/agentcore-cn/memory-cs-agent:&lt;tag&gt; \
+  --memory-endpoint &lt;MemoryEndpoint&gt; \
+  --env MEMORY_CSAGENTMEMORY_ID=&lt;memory-id&gt; --env MODEL_PROVIDER=openai --env MODEL_BASE_URL=&lt;模型端点&gt; \
+  --env MODEL_ID=&lt;chat-model&gt; --env MODEL_SECRET_NAME=&lt;secret-name&gt;
+export RUNTIME_ARN=$(python -c &quot;import json;print(json.load(open('.runtime.json'))['runtimeArn'])&quot;)
+</code></pre></div>
+<p><strong>预期结果</strong>：Runtime 状态 <code>READY</code>。2026-11-13 实测：按 3a–3c 创建的 Runtime 通过了 S4–S7；更早一次用 <code>runtime_testbed.py</code> 创建，VPC 模式，镜像 <code>memory-cs-agent:t15</code>，agent 模型与 Memory 服务用同一个 OpenAI 兼容网关。</p>
+<h3 id="s4">S4. 匿名调用被拒（检查 ⑤）</h3>
+<p><strong>目的</strong>：确认 Runtime 的入站鉴权生效。没有配置 JWT authorizer 的 Runtime 默认要求 IAM SigV4 签名，不带签名的请求应被拒绝。</p>
+<p><strong>命令</strong>（本机）：</p>
+<div class="codeblock"><pre><code class="language-bash">ENC=$(python -c &quot;import urllib.parse,os;print(urllib.parse.quote(os.environ['RUNTIME_ARN'],safe=''))&quot;)
+curl -s -o /dev/null -w '%{http_code}\n' -X POST \
+  &quot;https://bedrock-agentcore.cn-northwest-1.amazonaws.com.cn/runtimes/${ENC}/invocations&quot; \
+  -H 'content-type: application/json' -d '{&quot;prompt&quot;:&quot;hi&quot;}'
+</code></pre></div>
+<p><strong>说明</strong>：第一行把 Runtime ARN 做 URL 编码（ARN 里的 <code>:</code> 和 <code>/</code> 要编码后才能放进路径）；<code>curl</code> 直接向中国区原生 AgentCore 数据面的 InvokeAgentRuntime 路径发 POST，<strong>不带任何签名</strong>，只打印 HTTP 状态码。</p>
+<p><strong>预期结果</strong>：</p>
+<div class="codeblock"><pre><code class="language-text">403
+</code></pre></div>
+<p>2026-11-13 实测：HTTP 403。</p>
+<h3 id="s5">S5. 会话 1：两轮对话（检查 ①）</h3>
+<p><strong>目的</strong>：像生产后端一样用 boto3（SigV4 签名）调用 Runtime，验证同一 session 内第 2 轮 agent 记得客户 ID。</p>
+<p><strong>调用代码</strong>：<code>examples/memory-hands-on/b4_invoke.py</code>，下面是它的完整逻辑（<code>common.session()</code> 已内联）：</p>
+<div class="codeblock"><pre><code class="language-python">import argparse
+import json
+import os
+
+import boto3
+
+
+def main() -&gt; None:
+    p = argparse.ArgumentParser()
+    p.add_argument(&quot;--actor&quot;, required=True, help=&quot;end-user id -&gt; Memory actorId (set from a verified identity)&quot;)
+    p.add_argument(&quot;--session&quot;, required=True, help=&quot;runtimeSessionId, at least 33 characters&quot;)
+    p.add_argument(&quot;prompt&quot;, nargs=&quot;+&quot;)
+    args = p.parse_args()
+    if len(args.session) &lt; 33:
+        raise SystemExit(&quot;--session must be at least 33 characters&quot;)
+
+    session = boto3.Session(profile_name=os.getenv(&quot;AWS_PROFILE&quot;) or None,
+                            region_name=os.getenv(&quot;DEMO_REGION&quot;, &quot;us-east-1&quot;))
+    resp = session.client(&quot;bedrock-agentcore&quot;).invoke_agent_runtime(
+        agentRuntimeArn=os.environ[&quot;RUNTIME_ARN&quot;],
+        runtimeSessionId=args.session,
+        contentType=&quot;application/json&quot;,
+        payload=json.dumps({&quot;prompt&quot;: &quot; &quot;.join(args.prompt), &quot;actor_id&quot;: args.actor}).encode(),
+    )
+    if &quot;text/event-stream&quot; not in resp.get(&quot;contentType&quot;, &quot;&quot;):     # 非流式 agent：整个 JSON 响应
+        body = json.loads(resp[&quot;response&quot;].read())
+        print(body.get(&quot;answer&quot;, body) if isinstance(body, dict) else body)
+        return
+    text = []
+    for line in resp[&quot;response&quot;].iter_lines():                      # 流式（SSE）：逐行 &quot;data: {json}&quot;
+        line = line.decode(&quot;utf-8&quot;)
+        if not line.startswith(&quot;data: &quot;):
+            continue
+        try:
+            event = json.loads(line[6:]).get(&quot;event&quot;, {})
+        except (ValueError, AttributeError):
+            continue
+        delta = event.get(&quot;contentBlockDelta&quot;, {}).get(&quot;delta&quot;, {})
+        if &quot;text&quot; in delta:
+            text.append(delta[&quot;text&quot;])                             # 只拼接模型输出的文本增量
+    print(&quot;&quot;.join(text).strip())
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre></div>
+<p>它调用的是原生 AgentCore 的 <code>InvokeAgentRuntime</code>（不是 Memory 操作，不经过 Memory 服务，所以本机不需要端口转发）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>runtimeSessionId</code></td>
+<td>会话 ID，至少 33 个字符。同一个值会被路由到同一个 Runtime 会话，并作为 <code>context.session_id</code> 交给 <code>main.py</code>，也就是 Memory 的 sessionId</td>
+</tr>
+<tr>
+<td><code>contentType="application/json"</code></td>
+<td>payload 是 JSON（Python 的 <code>BedrockAgentCoreApp</code> 缺省也能接受；其他框架实现的 agent 可能要求显式声明，否则返回 415）</td>
+</tr>
+<tr>
+<td><code>payload</code></td>
+<td><code>{"prompt": 用户这句话, "actor_id": 终端用户 ID}</code>，<code>main.py</code> 从中取 prompt 和 actor</td>
+</tr>
+</tbody>
+</table></div>
+<p>本示例的 agent 以 SSE 流式返回（<code>contentType</code> 为 <code>text/event-stream</code>），代码逐行解析 <code>data:</code> 事件、拼接 <code>contentBlockDelta</code> 里的文本。</p>
+<p><strong>命令</strong>（本机）：</p>
+<div class="codeblock"><pre><code class="language-bash">cd &lt;repo&gt;/examples/memory-hands-on
+python b4_invoke.py --actor alice --session alice-runtime-s0001-aaaaaaaaaaaaaaaaaaaa \
+  &quot;你好，我是客户 C-1001。以后请用中文、要点式简短回复我。&quot;
+python b4_invoke.py --actor alice --session alice-runtime-s0001-aaaaaaaaaaaaaaaaaaaa &quot;帮我看看最近的订单&quot;
+</code></pre></div>
+<p><strong>说明</strong>：两次调用用同一个 session。Runtime 里每一轮的流程：<code>main.py</code> 取 <code>context.session_id</code> 和 payload 的 <code>actor_id</code> → Strands session manager 先 ListEvents 恢复本 session 历史 → CreateEvent 写入用户这句话 → 对 4 个 namespace 各一次 RetrieveMemoryRecords → 调模型、调工具 → 每条 assistant / 工具消息再 CreateEvent。这些 Memory 调用都被 <code>agentcore-cn</code> 改写到内网 ALB。第 2 轮能接上，靠的是 ListEvents 恢复出的第 1 轮对话（短期记忆）。</p>
+<p><strong>预期结果</strong>：第 1 轮 agent 调 <code>lookup_customer</code> 识别出客户，按要求用中文要点回复；第 2 轮<strong>不再要求提供客户 ID</strong>，直接调 <code>get_order_history</code> 列出两笔订单。2026-11-13 实测：</p>
+<div class="codeblock"><pre><code class="language-text"># 第 1 轮（要点）：问候 Sarah Johnson，确认账户状态 active，之后中文、要点式回复
+# 第 2 轮（要点）：直接列出
+#   - ORD-5488  USB-C 集线器  $45.00  已发货
+#   - ORD-5521  无线耳机      $79.99  已送达
+</code></pre></div>
+<h3 id="s6">S6. 查看抽取出的长期记录（检查 ②）</h3>
+<p><strong>目的</strong>：确认 worker 已从会话 1 的事件里异步抽取出长期记录，并看看记录的内容。</p>
+<p><strong>命令</strong>（在 VPC 内：方式 A 在本机、端口转发保持运行；方式 B 在验收主机上。<code>MEMORY_ID</code> 是 S2 的 memory id）：</p>
+<div class="codeblock"><pre><code class="language-bash">python - &lt;&lt;'EOF'
+import os, time, boto3
+
+data = boto3.client(&quot;bedrock-agentcore&quot;, region_name=&quot;cn-northwest-1&quot;)
+mid = os.environ[&quot;MEMORY_ID&quot;]
+
+# ListActors：确认 actor 来自 payload（应有 alice，而不是 default-user）
+print(&quot;actors:&quot;, [a[&quot;actorId&quot;] for a in data.list_actors(memoryId=mid)[&quot;actorSummaries&quot;]])
+
+# 抽取是异步的：facts 先出现，summary / episode 晚几秒到几十秒。轮询到两者都有（最多 2 分钟）
+def has(ns):
+    return bool(data.list_memory_records(memoryId=mid, namespace=ns, maxResults=1)[&quot;memoryRecordSummaries&quot;])
+
+start = time.time()
+while time.time() - start &lt; 120 and not (has(&quot;/users/alice/facts&quot;) and has(&quot;/summaries/alice/&quot;)):
+    time.sleep(5)
+print(f&quot;records appeared after {time.time() - start:.0f}s of polling&quot;)
+
+# ListMemoryRecords：按 namespace 前缀列出 alice 的全部长期记录
+for prefix in [&quot;/users/alice/facts&quot;, &quot;/users/alice/preferences&quot;, &quot;/summaries/alice/&quot;, &quot;/episodes/alice&quot;]:
+    recs = data.list_memory_records(memoryId=mid, namespace=prefix, maxResults=50)[&quot;memoryRecordSummaries&quot;]
+    print(f&quot;== {prefix}: {len(recs)}&quot;)
+    for r in recs:
+        print(&quot;  &quot;, r[&quot;namespaces&quot;][0], &quot;|&quot;, r[&quot;content&quot;][&quot;text&quot;][:160].replace(&quot;\n&quot;, &quot; &quot;))
+EOF
+</code></pre></div>
+<p><strong>说明</strong>：调用了 ListActors 和 ListMemoryRecords 两个数据面操作。4 个前缀对应 <code>create_memory.py</code> 的 4 个策略：semantic → <code>/users/alice/facts</code>，userPreference → <code>/users/alice/preferences</code>，summary → <code>/summaries/alice/&lt;session&gt;</code>，episodic → <code>/episodes/alice/&lt;session&gt;</code>（episode）和 <code>/episodes/alice</code>（reflection 洞察）。<code>namespace</code> 按字符前缀匹配，所以 <code>/episodes/alice</code> 一次就能同时列出 episode 和 reflection，按每条记录自己的 <code>namespaces[0]</code> 区分。worker 在一个 session 最后一条事件之后约 5 秒（去抖）开始抽取，每个策略调一次模型。</p>
+<p><strong>预期结果</strong>：<code>actors: ['alice']</code>；facts、preferences、summary 都有记录。2026-11-13 实测（最后一轮之后约 <strong>10 秒</strong>记录已出现）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>namespace</th>
+<th>条数</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/users/alice/facts</code></td>
+<td>6</td>
+<td>客户 ID；姓名 / 邮箱 / 电话 / 账户状态（来自 <code>lookup_customer</code> 的返回）；两笔订单（来自 <code>get_order_history</code> 的返回）；回复偏好；"用户于2026年11月13日请求查看最近的订单"</td>
+</tr>
+<tr>
+<td><code>/users/alice/preferences</code></td>
+<td>1</td>
+<td>"用户偏好使用中文交流，并希望回复采用要点式、简短的格式"</td>
+</tr>
+<tr>
+<td><code>/summaries/alice/&lt;session&gt;</code></td>
+<td>1</td>
+<td>一条叙述式会话摘要</td>
+</tr>
+<tr>
+<td><code>/episodes/alice/&lt;session&gt;</code></td>
+<td>1</td>
+<td>一条 episode（情境 / 意图 / 行动 / 结果 / 经验）</td>
+</tr>
+<tr>
+<td><code>/episodes/alice</code></td>
+<td>6</td>
+<td>reflection 洞察，中文</td>
+</tr>
+</tbody>
+</table></div>
+<p>记录的措辞和条数取决于 chat 模型，不作为判定条件。worker 日志里每次模型调用有一行 <code>llm usage model=&lt;chat-model&gt; input_tokens=… output_tokens=…</code>（查法见 <a href="deploy.html#ops">部署手册 · 日志</a>）。</p>
+<h3 id="s7">S7. 会话 2：新会话召回（检查 ③）</h3>
+<p><strong>目的</strong>：新 session 没有短期历史，验证 agent 靠长期记忆认出客户、按偏好回复并直接处理退款。</p>
+<p><strong>命令</strong>（本机；<code>&lt;runtime-id&gt;</code> 是 S3 的 Runtime ID）：</p>
+<div class="codeblock"><pre><code class="language-bash">python b4_invoke.py --actor alice --session alice-runtime-s0002-bbbbbbbbbbbbbbbbbbbb &quot;我有个耳机想退款&quot;
+aws logs filter-log-events \
+  --log-group-name /aws/bedrock-agentcore/runtimes/&lt;runtime-id&gt;-DEFAULT \
+  --filter-pattern '&quot;customer context&quot;' --start-time $(( ($(date +%s) - 1800) * 1000 )) \
+  --query 'events[].message' --output text --region cn-northwest-1 --profile &lt;cn-profile&gt;
+</code></pre></div>
+<p><strong>说明</strong>：第一行用一个新的 session ID 调 Runtime，ListEvents 恢复不出任何历史；session manager 用这句话对 4 个 namespace 做 RetrieveMemoryRecords，把命中的记录（客户 ID、订单、偏好、摘要……）注入到用户消息前面。第二行在 Runtime 的 CloudWatch 日志组（<code>/aws/bedrock-agentcore/runtimes/&lt;runtime-id&gt;-DEFAULT</code>）里查最近 30 分钟包含 <code>customer context</code> 的日志，它记录这一轮注入了多少条长期记录。</p>
+<p><strong>预期结果</strong>：agent 不问客户 ID，直接针对 ORD-5521（无线耳机）办理退款，中文要点式回复；日志有 <code>Retrieved N customer context items</code>。2026-11-13 实测：</p>
+<div class="codeblock"><pre><code class="language-text"># 回复（要点）：直接为 ORD-5521 无线耳机办理 $79.99 退款（mock 工具），3–5 个工作日到账；中文、要点式
+# 日志：Retrieved 5 customer context items
+</code></pre></div>
+<p>注入条数取决于检索结果和分数阈值，不作为判定条件。</p>
+<h3 id="s8">S8. bob 对照（检查 ④）</h3>
+<p><strong>目的</strong>：另一个 actor 拿不到 alice 的长期记忆。</p>
+<p><strong>命令</strong>（本机）：</p>
+<div class="codeblock"><pre><code class="language-bash">python b4_invoke.py --actor bob --session bob-runtime-s0001-cccccccccccccccccccccc &quot;我有个耳机想退款&quot;
+</code></pre></div>
+<p><strong>说明</strong>：同一句话，<code>actor_id</code> 换成 <code>bob</code>。session manager 检索的是 <code>/users/bob/...</code>、<code>/summaries/bob</code> 等 namespace，里面没有任何记录，agent 没有上下文，按系统提示先问客户 ID。</p>
+<p><strong>预期结果</strong>：agent 要求提供客户 ID。2026-11-13 实测：要求提供客户 ID。</p>
+<h3 id="s9">S9. 清理</h3>
+<p><strong>目的</strong>：删除示例创建的 Runtime、安全组、角色和 memory。</p>
+<p><strong>命令</strong>（本机）：</p>
+<div class="codeblock"><pre><code class="language-bash">aws bedrock-agentcore-control delete-agent-runtime --agent-runtime-id &lt;runtime-id&gt; \
+  --region cn-northwest-1 --profile &lt;cn-profile&gt;
+# Runtime 的 ENI 是异步释放的，可能要几个小时（cn-north-1 实测超过 3.5 小时）。下面的命令返回 DependencyViolation 时，
+# 等 aws ec2 describe-network-interfaces --filters Name=group-id,Values=&lt;runtime-sg&gt; 为空后再删
+aws ec2 delete-security-group --group-id &lt;runtime-sg&gt; --region cn-northwest-1 --profile &lt;cn-profile&gt;
+aws iam delete-role-policy --role-name memory-cs-agent-runtime --policy-name inline --region cn-northwest-1 --profile &lt;cn-profile&gt;
+aws iam delete-role --role-name memory-cs-agent-runtime --region cn-northwest-1 --profile &lt;cn-profile&gt;
+</code></pre></div>
+<p>用 <code>runtime_testbed.py setup</code> 创建的，改用 <code>cd &lt;repo&gt;/tests/live &amp;&amp; AWS_PROFILE=&lt;cn-profile&gt; AWS_REGION=cn-northwest-1 python runtime_testbed.py teardown</code>，它按 <code>.runtime.json</code> 依次删除 Runtime、角色和安全组（会等待 ENI 释放），完成后打印 <code>removed</code>。</p>
+<p>删除 memory（在 VPC 内）：</p>
+<div class="codeblock"><pre><code class="language-bash">python - &lt;&lt;'EOF'
+import os
+from bedrock_agentcore.memory import MemoryClient
+MemoryClient(region_name=&quot;cn-northwest-1&quot;).delete_memory_and_wait(os.environ[&quot;MEMORY_ID&quot;], poll_interval=1)
+print(&quot;deleted&quot;)
+EOF
+</code></pre></div>
+<p><code>delete_memory_and_wait</code> 调 DeleteMemory，再轮询 GetMemory 直到返回 <code>ResourceNotFoundException</code>。</p>
+<div class="callout bad"><b>DeleteMemory 会删除这个 memory 的数据</b>
+<p>DeleteMemory 会立即删除这个 memory 的所有事件，并尽力删除它的长期记录（返回的状态是 <code>DELETING</code>；长期记录删除失败时服务只记 warning 日志，可能有残留）。只删示例 memory，不要在生产 memory 上执行。</p>
+</div>
+<p>不再需要验收主机时，在部署手册的 <code>CTX</code> 里改成 <code>-c memoryAcceptanceHost=false</code>，重新 <code>cdk deploy agentcore-cn-memory</code> 即可删除它（见 <a href="deploy.html#cleanup">部署手册 · 清理</a>）。</p>
+<p><strong>预期结果</strong>：Runtime、安全组、角色删除成功；memory 脚本打印 <code>deleted</code>。</p>
+<h2 id="faq"><span class="num">4</span>常见问题</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>问题</th>
+<th>回答</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>调 Memory 返回 <code>AccessDeniedException: Missing caller identity</code></td>
+<td>进程里没加载 <code>agentcore-cn</code>（没装、<code>.pth</code> 被禁用、client 在 <code>install()</code> 之前创建），或者用的是 AWS CLI。装包并设置 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code>，用 Python 调用</td>
+</tr>
+<tr>
+<td>返回 <code>… is not allowed to access this memory service</code></td>
+<td>调用方 ARN 不在允许列表。本机用 IAM 用户时最常见：换成 assumed-role 身份（SSO 角色，或 <code>aws sts assume-role</code> 得到的临时凭证），或调整部署参数 <code>memoryAllowedPrincipals</code></td>
+</tr>
+<tr>
+<td>本机脚本连不上 <code>&lt;MemoryEndpoint&gt;</code></td>
+<td>ALB 是内网的。用 <a href="#prepare">端口转发</a>，并把 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> 设为 <code>http://localhost:18080</code></td>
+</tr>
+<tr>
+<td>Runtime 里调 Memory 超时 / 连接失败</td>
+<td>Runtime 不是 VPC 模式，或子网 / 安全组不对。在验收主机上 <code>curl &lt;MemoryEndpoint&gt;/ping</code> 对照</td>
+</tr>
+<tr>
+<td>所有用户的记忆混在一起，<code>ListActors</code> 只有 <code>default-user</code></td>
+<td>agent 没拿到 actor。<code>agentcore create</code> 生成的模板用 <code>getattr(context, 'user_id', 'default-user')</code> 取 actor，而 <code>RequestContext</code> 没有 <code>user_id</code> 字段，所有人都成了 <code>default-user</code>。按本示例 <code>main.py</code> 改为读 payload 的 <code>actor_id</code>，并由后端根据已验证身份填写</td>
+</tr>
+<tr>
+<td>写完立刻检索不到长期记录</td>
+<td>抽取是异步的（5 秒去抖 + 模型耗时，实测约 10 秒）。测试时要轮询（见 <a href="#s6">S6</a>）；一直没有时查 worker 日志，并用 <code>list_memory_extraction_jobs</code> 看有没有 FAILED 任务，修好原因后用 <code>start_memory_extraction_job</code> 重跑</td>
+</tr>
+<tr>
+<td>检索分数阈值怎么设</td>
+<td>分数是余弦相似度，分布取决于 embedding 模型，要按自己的数据标定。本示例 <code>retrieval_config</code> 用 0.2；阈值过高会把记录全部过滤掉，agent 表现得像没有长期记忆</td>
+</tr>
+<tr>
+<td>preferences 是一句自然语言，summary 每个会话只有一条</td>
+<td>这是本服务的记录形态（见下文）。下游代码如果要解析记录内容，按自由文本处理</td>
+</tr>
+<tr>
+<td>工具返回的客户资料被存进了长期记忆</td>
+<td>工具的输入和返回会写进事件并参与抽取。不希望保存时，用 custom 策略的 <code>appendToPrompt</code> 约束抽取内容，或不把工具结果写入事件</td>
+</tr>
+<tr>
+<td>资源建到了别的区域</td>
+<td>很多工具会改写 <code>AWS_REGION</code>。<code>create_memory.py</code> 必须传 <code>--region</code>；调用脚本读 <code>DEMO_REGION</code>；<code>runtime_testbed.py</code> 和 <code>build-images.sh</code> 读 <code>AWS_REGION</code>，命令前显式写上；AWS CLI 命令都带 <code>--region</code></td>
+</tr>
+<tr>
+<td>同一个镜像能否也部署到 global 区</td>
+<td>可以：不设 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code>、<code>MODEL_PROVIDER</code> 留空（默认 Bedrock），<code>agentcore-cn</code> 什么都不做</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="compare">记录形态</h3>
+<p>本服务的长期记录都是自由文本：userPreference 是一句自然语言，summary 每个会话 namespace 一条滚动更新的叙述式摘要，episodic 每个会话一条 episode 并附带 reflection 洞察；存储的 namespace 按模板原样解析（<code>/users/alice/facts</code>，不补尾部 <code>/</code>）。下游代码如果要解析记录内容，按自由文本处理；更多可观察行为见 <a href="design.html#behaviour">设计说明 · 行为说明</a>。</p>
+<footer>sample-agentcore-china-regions-memory · Memory · 开发指南 · 命令中的 &lt;占位符&gt; 需替换为自己的值</footer>
+</main>
+</div>
+<button id="top" title="回到顶部">↑</button>
+<script>
+(function () {
+  var esc = function (s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+
+  // Minimal syntax highlighter: one combined regex per language, first matching group wins.
+  var JAVA_KW = 'abstract|boolean|break|case|catch|class|continue|default|do|double|else|enum|extends|final|finally|float|for|if|implements|import|instanceof|int|interface|long|new|null|package|private|protected|public|record|return|short|static|super|switch|this|throw|throws|true|false|try|var|void|while';
+  var RULES = {
+    java: [
+      ['c', /\/\*[\s\S]*?\*\/|\/\/[^\n]*/],
+      ['s', /"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])'/],
+      ['a', /@[A-Za-z_]\w*/],
+      ['k', new RegExp('\\b(?:' + JAVA_KW + ')\\b')],
+      ['t', /\b[A-Z][A-Za-z0-9_]*\b/],
+      ['n', /\b\d+(?:\.\d+)?[dDfFlL]?\b/]
+    ],
+    xml: [
+      ['c', /<!--[\s\S]*?-->/],
+      ['s', /"[^"\n]*"/],
+      ['t', /<\/?[\w.:-]+|\/?>|<\?xml|\?>/],
+      ['a', /\b[\w:-]+(?==)/]
+    ],
+    bash: [
+      ['c', /(?:^|(?<=\s))#[^\n]*/],
+      ['s', /'[^']*'|"(?:\\.|[^"\\])*"/],
+      ['v', /\$\{[^}]+\}|\$\([^)]*\)|\$[A-Za-z_]\w*/],
+      ['f', /(?:^|(?<=\s))--?[A-Za-z][\w.-]*/],
+      ['k', /\b(?:if|then|else|elif|fi|for|in|do|done|while|case|esac|export|set|echo|read|cat|cd|chmod|curl|java|mvn|aws|jq|sudo|brew|docker|exit|return|EOF)\b/]
+    ],
+    properties: [
+      ['c', /#[^\n]*/],
+      ['a', /^[\w.-]+(?==)/m],
+      ['v', /\$\{[^}]+\}/]
+    ],
+    python: [
+      ['c', /#[^\n]*/],
+      ['s', /"""[\s\S]*?"""|'''[\s\S]*?'''|[rbf]?"(?:\\.|[^"\\\n])*"|[rbf]?'(?:\\.|[^'\\\n])*'/],
+      ['a', /@[A-Za-z_][\w.]*/],
+      ['k', /\b(?:and|as|assert|async|await|break|class|continue|def|del|elif|else|except|False|finally|for|from|global|if|import|in|is|lambda|None|nonlocal|not|or|pass|raise|return|True|try|while|with|yield)\b/],
+      ['f', /\b[A-Za-z_]\w*(?=\()/],
+      ['n', /\b\d+(?:\.\d+)?\b/]
+    ],
+    json: [
+      ['a', /"(?:\\.|[^"\\])*"(?=\s*:)/],
+      ['s', /"(?:\\.|[^"\\])*"/],
+      ['k', /\b(?:true|false|null)\b/],
+      ['n', /-?\b\d+(?:\.\d+)?\b/]
+    ],
+    sql: [
+      ['c', /--[^\n]*/],
+      ['s', /'[^']*'/],
+      ['k', /\b(?:CREATE|TABLE|INDEX|ALTER|ADD|COLUMN|IF|NOT|EXISTS|NULL|PRIMARY|KEY|REFERENCES|ON|DELETE|CASCADE|DEFAULT|UNIQUE|USING|WHERE|SELECT|FROM|INSERT|INTO|VALUES|UPDATE|SET|AND|OR|EXTENSION|TEXT|INTEGER|JSONB|TIMESTAMPTZ)\b/i],
+      ['n', /\b\d+\b/]
+    ],
+    tree: [],
+    output: []
+  };
+
+  function detect(text) {
+    if (/^\s*(<\?xml|<project)/.test(text)) return 'xml';
+    if (/^\s*(package |import |@Tool|public |@[A-Z])/m.test(text) && /[;{]\s*$/m.test(text)) return 'java';
+    if (/├──|└──/.test(text)) return 'tree';
+    if (/^(Account=|\.\.\. )/.test(text)) return 'output';
+    if (/^(spring|server|demo)\.[\w.-]+=/m.test(text)) return 'properties';
+    if (/^\s*FROM\s/m.test(text)) return 'dockerfile';
+    return 'bash';
+  }
+  RULES.typescript = RULES.java; RULES.javascript = RULES.java;
+  RULES.dockerfile = [['c', /#[^\n]*/], ['s', /"[^"\n]*"/], ['k', /^\s*(?:FROM|WORKDIR|COPY|RUN|ENV|EXPOSE|ENTRYPOINT|USER|AS)\b|\bAS\b/m]];
+
+  function highlight(text, lang) {
+    var rules = RULES[lang] || [];
+    if (!rules.length) return esc(text);
+    var src = rules.map(function (r) { return '(' + r[1].source + ')'; }).join('|');
+    var flags = 'gm';
+    var re = new RegExp(src, flags), out = '', last = 0, m;
+    while ((m = re.exec(text)) !== null) {
+      if (m[0] === '') { re.lastIndex++; continue; }
+      out += esc(text.slice(last, m.index));
+      for (var i = 1; i < m.length; i++) if (m[i] !== undefined) { out += '<span class="tok-' + rules[i - 1][0] + '">' + esc(m[0]) + '</span>'; break; }
+      last = m.index + m[0].length;
+    }
+    return out + esc(text.slice(last));
+  }
+
+  var LABEL = { java: 'Java', xml: 'XML', bash: 'Shell', properties: 'Properties', tree: '项目结构', dockerfile: 'Dockerfile', output: '输出', python: 'Python', json: 'JSON', sql: 'SQL', typescript: 'TypeScript', javascript: 'JavaScript' };
+  document.querySelectorAll('.codeblock').forEach(function (block) {
+    var pre = block.querySelector('pre'), code = pre && pre.querySelector('code');
+    if (!code) return;
+    var m = /language-(\w+)/.exec(code.className || ''), hinted = m && m[1];
+    var ALIAS = { sh: 'bash', shell: 'bash', zsh: 'bash', console: 'bash', py: 'python', text: 'output', txt: 'output', ts: 'typescript', js: 'javascript', yaml: 'properties', ini: 'properties' };
+    if (hinted && ALIAS[hinted]) hinted = ALIAS[hinted];
+    var text = code.textContent, lang = (hinted && (RULES[hinted] || hinted === 'output')) ? hinted : detect(text);
+    try { code.innerHTML = highlight(text, lang); } catch (e) { /* keep plain text */ }
+    var head = document.createElement('div');
+    head.className = 'codehead';
+    head.innerHTML = '<span class="dots"><i></i><i></i><i></i></span><span class="lang">' + (LABEL[lang] || lang) + '</span>';
+    var btn = document.createElement('button');
+    btn.className = 'copy'; btn.textContent = '复制';
+    btn.addEventListener('click', function () {
+      navigator.clipboard.writeText(text).then(function () {
+        btn.textContent = '✓ 已复制'; btn.classList.add('done');
+        setTimeout(function () { btn.textContent = '复制'; btn.classList.remove('done'); }, 1500);
+      });
+    });
+    head.appendChild(btn);
+    block.insertBefore(head, pre);
+  });
+
+  // Scrollspy, reading progress, back-to-top.
+  var links = Array.prototype.slice.call(document.querySelectorAll('nav a[href^="#"]'));
+  var targets = links.map(function (a) { return document.getElementById(a.getAttribute('href').slice(1)); });
+  var bar = document.getElementById('progress'), topBtn = document.getElementById('top');
+  function onScroll() {
+    var y = window.scrollY, h = document.documentElement.scrollHeight - window.innerHeight;
+    bar.style.width = (h > 0 ? (y / h) * 100 : 0) + '%';
+    topBtn.classList.toggle('show', y > 600);
+    var idx = 0;
+    targets.forEach(function (t, i) { if (t && t.getBoundingClientRect().top < 120) idx = i; });
+    links.forEach(function (a, i) { a.classList.toggle('active', i === idx); });
+  }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  topBtn.addEventListener('click', function () { window.scrollTo({ top: 0 }); });
+  onScroll();
+})();
+</script>
+</body>
+</html>

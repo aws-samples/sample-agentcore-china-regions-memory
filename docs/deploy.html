@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory · 部署手册 · AgentCore 中国区补齐方案</title>
+<style>
+  :root {
+    --fg: #0f172a; --muted: #5b6475; --bg: #f7f8fb; --card: #ffffff; --border: #e3e7ef;
+    --accent: #2563eb; --accent-2: #7c3aed; --accent-bg: #eef3ff;
+    --aws: #ff9900; --aws-bg: #fff6e8; --ok: #15803d; --ok-bg: #ecfdf3; --warn: #a16207; --warn-bg: #fffbeb;
+    --code-bg: #0b1220; --code-head: #121a2b; --code-fg: #dbe4f0;
+    --shadow: 0 1px 2px rgba(15,23,42,.04), 0 4px 16px rgba(15,23,42,.06);
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: auto; scroll-padding-top: 24px; }
+  body { margin: 0; font: 15.5px/1.75 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; color: var(--fg); background: var(--bg); -webkit-font-smoothing: antialiased; }
+  #progress { position: fixed; top: 0; left: 0; height: 3px; width: 0; z-index: 50; background: linear-gradient(90deg, var(--accent), var(--accent-2), var(--aws)); }
+
+  /* ---------- hero ---------- */
+  .hero { position: relative; overflow: hidden; color: #fff; padding: 56px 0 64px;
+          background: radial-gradient(1200px 400px at 85% -10%, rgba(255,153,0,.35), transparent 60%),
+                      radial-gradient(900px 500px at 0% 120%, rgba(124,58,237,.45), transparent 60%),
+                      linear-gradient(135deg, #0b1220 0%, #13213f 55%, #1d2b5c 100%); }
+  .hero::after { content: ""; position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,.07) 1px, transparent 1px); background-size: 22px 22px; pointer-events: none; }
+  .hero-inner { position: relative; z-index: 1; max-width: 1240px; margin: 0 auto; padding: 0 40px; }
+  .eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; letter-spacing: .04em; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.18); }
+  .eyebrow i { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 4px rgba(34,197,94,.25); }
+  .hero h1 { font-size: 40px; line-height: 1.2; margin: 18px 0 10px; letter-spacing: -.01em; }
+  .hero h1 .grad { background: linear-gradient(90deg, #93c5fd, #c4b5fd 50%, #fdba74); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero .lead { color: #c7d2e5; font-size: 17px; max-width: 760px; margin: 0; }
+  .badges { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .badges span { font-size: 12.5px; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); color: #e2e8f0; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 32px; }
+  .stat { padding: 16px 18px; border-radius: 12px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); backdrop-filter: blur(6px); }
+  .stat b { display: block; font-size: 24px; line-height: 1.2; }
+  .stat span { font-size: 13px; color: #b8c4d9; }
+  .quick { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 22px; }
+  .quick a { color: #fff; text-decoration: none; font-size: 14px; padding: 8px 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.06); transition: .15s; }
+  .quick a.primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; }
+  .quick a:hover { transform: translateY(-1px); background-color: rgba(255,255,255,.14); }
+
+  /* ---------- layout ---------- */
+  .layout { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 36px; padding: 0 40px; }
+  nav { position: sticky; top: 20px; align-self: start; max-height: calc(100vh - 40px); overflow-y: auto; margin-top: -28px; padding: 18px 12px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+  nav .brand { display: block; padding: 2px 10px 12px; margin-bottom: 8px; border-bottom: 1px solid var(--border); color: var(--fg); text-decoration: none; }
+  nav .brand b { display: block; font-size: 16px; line-height: 1.4; }
+  nav .brand span { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+  nav a { display: block; padding: 5px 10px; color: var(--muted); text-decoration: none; border-radius: 8px; font-size: 14px; border-left: 2px solid transparent; transition: .12s; }
+  nav a:hover { color: var(--accent); background: var(--accent-bg); }
+  nav a.active { color: var(--accent); background: var(--accent-bg); border-left-color: var(--accent); font-weight: 600; }
+  nav a.sub { padding-left: 24px; font-size: 13px; }
+  main { min-width: 0; padding: 28px 0 120px; }
+
+  /* ---------- sections ---------- */
+  h2 { display: flex; align-items: center; gap: 12px; font-size: 23px; margin: 52px 0 16px; letter-spacing: -.01em; }
+  h2 .num { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; font-size: 15px; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 4px 12px rgba(37,99,235,.25); flex: none; }
+  main > h2:first-child { margin-top: 8px; }
+  h3 { font-size: 17.5px; margin: 30px 0 10px; }
+  h3::before { content: ""; display: inline-block; width: 4px; height: 16px; margin-right: 10px; vertical-align: -2px; border-radius: 2px; background: var(--aws); }
+  a { color: var(--accent); }
+  ul { padding-left: 22px; }
+  li { margin: 3px 0; }
+  code { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  :not(pre) > code { background: #eef1f6; border: 1px solid var(--border); padding: 1px 6px; border-radius: 6px; color: #1e3a8a; }
+
+  /* ---------- code blocks ---------- */
+  .codeblock { position: relative; margin: 12px 0 18px; border-radius: 12px; overflow: hidden; background: var(--code-bg); box-shadow: var(--shadow); border: 1px solid #1c2740; }
+  .codehead { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--code-head); border-bottom: 1px solid #1c2740; }
+  .codehead .dots { display: flex; gap: 6px; }
+  .codehead .dots i { width: 10px; height: 10px; border-radius: 50%; background: #ff5f57; }
+  .codehead .dots i:nth-child(2) { background: #febc2e; } .codehead .dots i:nth-child(3) { background: #28c840; }
+  .codehead .lang { margin-left: 6px; font: 600 11.5px ui-monospace, Menlo, monospace; letter-spacing: .06em; text-transform: uppercase; color: #8a9bb8; }
+  .copy { margin-left: auto; font-size: 12px; padding: 3px 12px; border: 1px solid #2a3858; background: #17223a; color: #c9d4e6; border-radius: 7px; cursor: pointer; transition: .12s; }
+  .copy:hover { background: #20304f; color: #fff; } .copy.done { color: #4ade80; border-color: #166534; }
+  pre { margin: 0; color: var(--code-fg); padding: 14px 18px; overflow-x: auto; line-height: 1.6; font-size: 13px; }
+  .tok-c { color: #6b7d99; font-style: italic; } .tok-s { color: #a5e3a1; } .tok-k { color: #c4a2ff; }
+  .tok-a { color: #ffcf70; } .tok-n { color: #f9a87a; } .tok-v { color: #7dd3fc; } .tok-f { color: #93c5fd; } .tok-t { color: #f28b9b; }
+
+  /* ---------- tables, callouts ---------- */
+  table { border-collapse: separate; border-spacing: 0; width: 100%; margin: 12px 0 18px; font-size: 14px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); }
+  th, td { padding: 10px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+  tr:last-child td { border-bottom: none; }
+  th { background: #f1f4f9; font-weight: 600; color: #334155; font-size: 13px; }
+  tr:hover td { background: #fafbfe; }
+  .callout { position: relative; padding: 14px 18px 14px 52px; border-radius: 12px; margin: 16px 0; border: 1px solid var(--border); background: var(--card); box-shadow: var(--shadow); }
+  .callout::before { content: "i"; position: absolute; left: 16px; top: 15px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 700 13px Georgia, serif; color: #fff; background: var(--muted); }
+  .callout.tip { border-color: #c7d7fe; background: linear-gradient(180deg, #f5f8ff, #fff); } .callout.tip::before { background: var(--accent); }
+  .callout.warn { border-color: #fde68a; background: var(--warn-bg); } .callout.warn::before { content: "!"; background: var(--warn); }
+  .callout b:first-child { display: block; margin-bottom: 4px; }
+  .callout + .codeblock { margin-top: -6px; }
+
+  /* ---------- steps ---------- */
+  .steps { counter-reset: step; list-style: none; padding-left: 0; margin: 16px 0; }
+  .steps > li { counter-increment: step; position: relative; padding: 0 0 18px 48px; margin: 0; }
+  .steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px; color: var(--accent); background: var(--accent-bg); border: 2px solid #c7d7fe; }
+  .steps > li::after { content: ""; position: absolute; left: 15px; top: 34px; bottom: 4px; width: 2px; background: linear-gradient(#c7d7fe, transparent); }
+  .steps > li:last-child::after { display: none; }
+
+  /* ---------- details ---------- */
+  details { margin: 10px 0; border: 1px solid var(--border); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); overflow: hidden; }
+  details summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; padding: 10px 14px; font: 13px ui-monospace, Menlo, monospace; color: #334155; }
+  details summary::-webkit-details-marker { display: none; }
+  details summary::before { content: "▸"; color: var(--accent); transition: transform .15s; }
+  details[open] summary::before { transform: rotate(90deg); }
+  details summary::after { content: "展开"; margin-left: auto; font: 12px -apple-system, sans-serif; color: var(--accent); }
+  details[open] summary::after { content: "收起"; }
+  details summary:hover { background: #f8faff; }
+  details .codeblock { margin: 0 12px 12px; }
+
+  /* ---------- architecture ---------- */
+  .arch { margin: 18px 0; padding: 22px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow); }
+  .layer { position: relative; border-radius: 12px; padding: 14px 16px 16px; }
+  .layer > .tag { display: inline-block; font-size: 11.5px; font-weight: 700; letter-spacing: .05em; padding: 2px 10px; border-radius: 999px; margin-bottom: 10px; }
+  .layer.client { background: #f8fafc; border: 1px dashed #cbd5e1; } .layer.client .tag { background: #e2e8f0; color: #334155; }
+  .layer.aws { background: var(--aws-bg); border: 1px solid #ffd59a; } .layer.aws .tag { background: var(--aws); color: #fff; }
+  .layer.app { background: #fff; border: 1px solid #c7d7fe; box-shadow: inset 0 0 0 4px #f3f6ff; } .layer.app .tag { background: var(--accent); color: #fff; }
+  .layer .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+  .layer.app .row { grid-template-columns: repeat(4, 1fr); }
+  @media (max-width: 1100px) { .layer.app .row { grid-template-columns: repeat(2, 1fr); } }
+  .box { border-radius: 10px; padding: 10px 14px; background: #fff; border: 1px solid var(--border); }
+  .box h4 { margin: 0 0 2px; font-size: 14px; } .box p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.6; }
+  .flow { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 8px 0; font-size: 12.5px; color: var(--muted); }
+  .flow::before { content: ""; width: 2px; height: 22px; background: linear-gradient(var(--accent), var(--accent-2)); border-radius: 2px; }
+  .flow span { padding: 2px 10px; border-radius: 999px; background: var(--accent-bg); color: var(--accent); }
+
+  /* ---------- chat transcript ---------- */
+  .chatwin { margin: 14px 0; border-radius: var(--radius); border: 1px solid var(--border); background: var(--card); box-shadow: var(--shadow); overflow: hidden; }
+  .chatwin .bar { padding: 10px 16px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--border); background: #fafbfe; display: flex; gap: 8px; align-items: center; }
+  .chatwin .bar i { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; }
+  .chatwin .body { padding: 16px; display: grid; gap: 12px; background: linear-gradient(180deg, #fbfcff, #fff); }
+  .msg { max-width: 82%; padding: 10px 14px; border-radius: 14px; font-size: 14px; line-height: 1.65; }
+  .msg.user { justify-self: end; background: linear-gradient(135deg, var(--accent), #4f46e5); color: #fff; border-bottom-right-radius: 4px; }
+  .msg.agent { justify-self: start; background: #f1f5f9; border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+  .toolcall { justify-self: start; font: 12px ui-monospace, Menlo, monospace; color: var(--warn); background: var(--warn-bg); border: 1px dashed #fcd34d; padding: 4px 10px; border-radius: 8px; }
+  .toolcall.ctx { color: var(--ok); background: var(--ok-bg); border-color: #86efac; }
+
+  /* ---------- misc ---------- */
+  #top { position: fixed; right: 24px; bottom: 24px; width: 42px; height: 42px; border-radius: 50%; border: none; cursor: pointer; color: #fff; font-size: 18px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 6px 18px rgba(37,99,235,.35); opacity: 0; pointer-events: none; transition: .2s; }
+  #top.show { opacity: 1; pointer-events: auto; }
+  footer { margin-top: 60px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
+  @media (max-width: 980px) {
+    .layout { grid-template-columns: 1fr; padding: 0 20px; } nav { position: static; margin-top: 20px; max-height: none; }
+    .hero-inner { padding: 0 20px; } .hero h1 { font-size: 30px; } .stats { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media print { nav, #top, #progress, .copy { display: none; } .layout { display: block; } details { break-inside: avoid; } }
+  .archsvg { padding: 14px; } .archsvg svg { display: block; width: 100%; height: auto; }
+  .cards2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 14px 0 18px; }
+  .cardx { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; background: var(--card); box-shadow: var(--shadow); }
+  .cardx h4 { margin: 0 0 6px; font-size: 15.5px; } .cardx p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.65; }
+  .cardx.orange { border-color: #fed7aa; background: linear-gradient(180deg, #fff7ec, #fff); }
+  .cardx.purple { border-color: #ddd6fe; background: linear-gradient(180deg, #f5f3ff, #fff); }
+  .cardx.blue { border-color: #c7d7fe; background: linear-gradient(180deg, #f5f8ff, #fff); }
+  .cardx.green { border-color: #bbf7d0; background: linear-gradient(180deg, #f0fdf4, #fff); }
+  .pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 9px; border-radius: 999px; background: #eef1f6; color: #475569; margin-left: 6px; vertical-align: 1px; }
+  .pill.blue { background: var(--accent-bg); color: var(--accent); } .pill.ok { background: var(--ok-bg); color: var(--ok); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); } .pill.bad { background: #fef2f2; color: #b91c1c; }
+  @media (max-width: 980px) { .cards2 { grid-template-columns: 1fr; } }
+
+/* ---------- sidebar: tinted panel, chapter / section hierarchy ---------- */
+nav { background: #f1f4f9; border-color: #dfe5ee; }
+nav .brand { border-bottom-color: #dfe5ee; }
+nav a:hover, nav a.active { background: #ffffff; }
+nav a.chap { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--fg); font-weight: 600; font-size: 14px; }
+nav a.chap i { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; font: 700 11.5px/1 -apple-system, sans-serif; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+nav a.chap.active { color: var(--accent); }
+nav a.sub { margin-left: 19px; padding-left: 12px; border-left: 2px solid #d5dce8; border-radius: 0 8px 8px 0; font-size: 13px; color: var(--muted); }
+nav a.sub.active { border-left-color: var(--accent); color: var(--accent); }
+
+/* ---------- additions for the generated module docs ---------- */
+.callout.ok { border-color: #bbf7d0; background: var(--ok-bg); } .callout.ok::before { content: "✓"; background: var(--ok); }
+.callout.bad { border-color: #fecaca; background: #fef2f2; } .callout.bad::before { content: "!"; background: #b91c1c; }
+.callout.console { border-color: #ddd6fe; background: linear-gradient(180deg, #f5f3ff, #fff); } .callout.console::before { content: "▣"; background: var(--accent-2); }
+.callout > p:last-child { margin-bottom: 0; } .callout > p:first-of-type { margin-top: 0; }
+.callout pre { border-radius: 10px; }
+figure.diagram { margin: 18px 0; padding: 18px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow); overflow-x: auto; }
+figure.diagram svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+figure.diagram figcaption { text-align: center; color: var(--muted); font-size: 13px; margin-top: 8px; }
+td code, th code { white-space: nowrap; }
+.table-wrap { overflow-x: auto; }
+nav .modules { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 6px 10px; margin-bottom: 8px; border-bottom: 1px solid var(--border); }
+nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; border-left-width: 1px; }
+.quick a.on { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; }
+</style>
+</head>
+<body>
+<div id="progress"></div>
+<header class="hero">
+  <div class="hero-inner">
+    <span class="eyebrow"><i></i>模块 · MEMORY</span>
+    <h1>Memory · 部署手册</h1>
+    <p class="lead">写给客户实施工程师：在中国区账号里用 CDK 部署自建 Memory 服务（内网 ALB + Fargate api / worker + Aurora PostgreSQL/pgvector），接上一个 OpenAI 兼容的模型端点，在 VPC 内验证，再用客服 agent 按五条标准验收。</p>
+    <div class="badges"><span>已在 cn-northwest-1 / cn-north-1 实测</span><span>CDK（TypeScript）</span><span>OpenAI 兼容模型端点</span><span>Runtime VPC 模式</span></div>
+    <div class="quick"><a class="" href="design.html">设计说明</a><a class="on" href="deploy.html">部署手册</a><a class="" href="guidance.html">开发指南</a></div>
+  </div>
+</header>
+<div class="layout">
+<nav>
+  <div class="brand"><b>Memory · 部署手册</b><span>AgentCore 中国区补齐方案</span></div>
+
+<a class="chap" href="#quick"><i>1</i>快速部署</a>
+<a class="sub" href="#准备">1.1 准备</a>
+<a class="sub" href="#步骤">1.2 步骤</a>
+<a class="chap" href="#params"><i>2</i>参数说明</a>
+<a class="chap" href="#model"><i>3</i>模型端点</a>
+<a class="chap" href="#vpc"><i>4</i>VPC 与网络</a>
+<a class="chap" href="#allowlist"><i>5</i>调用方允许列表</a>
+<a class="chap" href="#runtime"><i>6</i>Runtime 接入要点</a>
+<a class="chap" href="#local"><i>7</i>在本机调用 Memory API（可选）</a>
+<a class="chap" href="#acceptance"><i>8</i>验收</a>
+<a class="chap" href="#ops"><i>9</i>运维与排障</a>
+<a class="sub" href="#日志">9.1 日志</a>
+<a class="sub" href="#常见问题">9.2 常见问题</a>
+<a class="chap" href="#upgrade"><i>10</i>更新镜像与模型</a>
+<a class="chap" href="#cleanup"><i>11</i>清理</a>
+<a class="chap" href="#cost"><i>12</i>成本构成</a>
+</nav>
+<main>
+<p>第一次部署只看 <a href="#quick">快速部署</a> 一节即可，后面各节是参数、验证、排障等参考。架构和限制见 <a href="design.html">设计说明</a>，agent 怎么接入见 <a href="guidance.html">开发指南</a>。</p>
+<p>命令中的 <code>&lt;占位符&gt;</code> 要替换为自己的值：<code>&lt;cn-profile&gt;</code> 是有部署权限的中国区 profile，<code>&lt;account-id&gt;</code> 是中国区账号，<code>&lt;MemoryEndpoint&gt;</code>、<code>&lt;AcceptanceHostId&gt;</code> 是部署输出。示例区域用 cn-northwest-1（宁夏），cn-north-1（北京）同理。</p>
+<p>部署完成后账号里的资源如下（三个 CDK 栈，外加你自己的 agent Runtime）：</p>
+<figure class="diagram" markdown="0">
+<svg viewBox="0 0 1000 330" xmlns="http://www.w3.org/2000/svg" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="13">
+<defs>
+<marker id="da" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#64748b"/></marker>
+<marker id="dao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#ff9900"/></marker>
+</defs>
+<rect x="10" y="10" width="980" height="310" rx="14" fill="none" stroke="#cbd5e1" stroke-dasharray="6 4"/>
+<text x="26" y="32" fill="#5b6778" font-weight="600">中国区客户账号 · CDK 栈：agentcore-cn-build / agentcore-cn-foundation / agentcore-cn-memory</text>
+<rect x="30" y="50" width="200" height="110" rx="10" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
+<text x="130" y="74" text-anchor="middle" font-weight="700">agentcore-cn-build</text>
+<text x="130" y="96" text-anchor="middle" font-size="12">源码桶 + CodeBuild</text>
+<text x="130" y="114" text-anchor="middle" font-size="12">（x86 / ARM64）</text>
+<text x="130" y="134" text-anchor="middle" font-size="12">ECR &lt;prefix&gt;/&lt;component&gt;</text>
+<rect x="260" y="50" width="710" height="250" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-dasharray="5 4"/>
+<text x="276" y="72" fill="#5b6778" font-weight="600">VPC（foundation 新建，或 -c vpcId 复用）· 私有子网</text>
+<rect x="280" y="90" width="170" height="90" rx="10" fill="#eef2f7" stroke="#232f3e" stroke-width="1.5"/>
+<text x="365" y="116" text-anchor="middle" font-weight="700">AgentCore Runtime</text>
+<text x="365" y="136" text-anchor="middle" font-size="12">VPC 网络模式</text>
+<text x="365" y="154" text-anchor="middle" font-size="12">agent + agentcore-cn</text>
+<rect x="490" y="105" width="120" height="60" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+<text x="550" y="131" text-anchor="middle" font-weight="700">内网 ALB</text>
+<text x="550" y="150" text-anchor="middle" font-size="12">HTTP :80</text>
+<rect x="650" y="86" width="150" height="44" rx="8" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
+<text x="725" y="113" text-anchor="middle" font-weight="600">api（Fargate）</text>
+<rect x="650" y="142" width="150" height="44" rx="8" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
+<text x="725" y="169" text-anchor="middle" font-weight="600">worker（Fargate）</text>
+<rect x="620" y="216" width="210" height="62" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+<text x="725" y="242" text-anchor="middle" font-weight="700">Aurora PostgreSQL 17</text>
+<text x="725" y="262" text-anchor="middle" font-size="12">Serverless v2 · pgvector</text>
+<rect x="280" y="216" width="170" height="62" rx="10" fill="#ffffff" stroke="#64748b" stroke-dasharray="5 3"/>
+<text x="365" y="242" text-anchor="middle" font-weight="600">验收主机（可选）</text>
+<text x="365" y="262" text-anchor="middle" font-size="12">t4g.small · 仅 SSM</text>
+<rect x="840" y="110" width="120" height="76" rx="10" fill="#ffffff" stroke="#64748b" stroke-dasharray="5 3"/>
+<text x="900" y="136" text-anchor="middle" font-weight="700">模型端点</text>
+<text x="900" y="156" text-anchor="middle" font-size="12">OpenAI 兼容</text>
+<text x="900" y="174" text-anchor="middle" font-size="12">chat + embedding</text>
+<path d="M450,135 L488,135" stroke="#ff9900" stroke-width="2" marker-end="url(#dao)"/>
+<path d="M610,125 L648,110" stroke="#64748b" stroke-width="1.5" marker-end="url(#da)"/>
+<path d="M725,186 L725,214" stroke="#64748b" stroke-width="1.5" marker-end="url(#da)"/>
+<path d="M800,164 L838,150" stroke="#64748b" stroke-width="1.5" marker-end="url(#da)"/>
+<path d="M450,247 C500,247 520,200 540,167" fill="none" stroke="#64748b" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#da)"/>
+<path d="M230,105 C250,105 250,60 300,60 L640,60 C660,60 680,70 700,84" fill="none" stroke="#64748b" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#da)"/>
+<text x="430" y="47" font-size="11" fill="#5b6778">镜像（imageTag）</text>
+</svg>
+<figcaption>部署范围。橙色 = 本方案提供；深蓝 = 中国区原生 AgentCore；绿色 = AWS 托管服务；灰色虚线 = 客户自备或可选部件</figcaption>
+</figure>
+
+<h2 id="quick"><span class="num">1</span>快速部署</h2>
+<h3 id="准备">准备</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>项</th>
+<th>要求</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>代码</td>
+<td>本仓库，<strong>以 git 仓库形式</strong>（<code>git clone</code>，或带 <code>.git</code> 目录的压缩包）。构建脚本用 <code>git ls-files</code> 打包源码，没有 <code>.git</code> 会失败</td>
+</tr>
+<tr>
+<td>账号</td>
+<td>中国区账号；profile 有 CloudFormation、IAM、EC2、ECS、RDS、ECR、CodeBuild、Secrets Manager、SSM 权限</td>
+</tr>
+<tr>
+<td>本机工具</td>
+<td>Node.js、AWS CLI v2、git、zip、Session Manager 插件（<code>session-manager-plugin</code>）。<strong>不需要 Docker</strong>，镜像在区内 CodeBuild 构建</td>
+</tr>
+<tr>
+<td>模型端点</td>
+<td>一个 OpenAI 兼容端点，提供 chat 和 embedding 两个模型，<strong>能从 VPC 私有子网访问</strong>（见 <a href="#model">模型端点</a>）</td>
+</tr>
+</tbody>
+</table></div>
+<div class="callout warn"><b>先确认区域</b>
+<p>很多开发工具会在 shell 里设置 <code>AWS_REGION</code>，CDK 和 boto3 都会优先读它。开始前执行 <code>env | grep '^AWS_'</code> 检查；下面的 AWS CLI 命令都显式带 <code>--region</code>，CDK 和脚本命令前面显式写 <code>AWS_REGION=cn-northwest-1</code>。</p>
+</div>
+<h3 id="步骤">步骤</h3>
+<p><strong>1. 安装依赖并 bootstrap CDK</strong>（每个账号 / 区域只需一次）</p>
+<p>账号里已经有 CDK bootstrap 栈时，这一步会把它升级到当前 CDK 的版本。先用 <code>aws cloudformation describe-stacks --stack-name CDKToolkit --region cn-northwest-1 --query "Stacks[0].Outputs"</code> 查一下，有其他团队在用时先和他们确认。判断是否已是最新：把输出里的 <code>BootstrapVersion</code> 与当前 CDK 模板的版本对比（在 <code>infra</code> 目录执行 <code>npx cdk bootstrap --show-template | grep -A3 "^  BootstrapVersion:" | grep Value</code>），相同就跳过这一步。</p>
+<div class="codeblock"><pre><code class="language-bash">cd infra &amp;&amp; npm ci
+AWS_REGION=cn-northwest-1 npx cdk bootstrap aws://&lt;account-id&gt;/cn-northwest-1 --profile &lt;cn-profile&gt;
+</code></pre></div>
+<p><strong>2. 把模型 API key 存进 Secrets Manager</strong></p>
+<p>JSON 键必须是 <code>LLM_API_KEY</code> 和 <code>EMBEDDING_API_KEY</code>，chat 和 embedding 用同一个 key 时两个键填同一个值，缺一个键服务就起不来：</p>
+<div class="codeblock"><pre><code class="language-bash"># model.json：{&quot;LLM_API_KEY&quot;:&quot;&lt;llm-key&gt;&quot;,&quot;EMBEDDING_API_KEY&quot;:&quot;&lt;embedding-key&gt;&quot;}
+aws secretsmanager create-secret --name agentcore-cn/model \
+  --secret-string file://model.json --region cn-northwest-1 --profile &lt;cn-profile&gt;
+rm model.json
+</code></pre></div>
+<p><strong>3. 部署构建栈并构建镜像</strong></p>
+<div class="codeblock"><pre><code class="language-bash">AWS_REGION=cn-northwest-1 npx cdk deploy agentcore-cn-build --profile &lt;cn-profile&gt;
+cd ..
+AWS_PROFILE=&lt;cn-profile&gt; AWS_REGION=cn-northwest-1 scripts/build-images.sh v1
+</code></pre></div>
+<p>脚本构建 Memory 服务镜像和验收用的客服 agent 镜像，全部 <code>SUCCEEDED</code> 才算成功；失败时会打印 CodeBuild 日志末尾。以后每次构建都换一个新 tag（<code>v2</code>、<code>v3</code>……），原因见 <a href="#upgrade">更新</a>。</p>
+<p><strong>4. 部署 VPC、Aurora 和 Memory 服务</strong></p>
+<p>把参数放进一个数组，<strong>以后每次 <code>cdk deploy</code> 都传同一份</strong>（漏掉的参数会回到默认值）：</p>
+<div class="codeblock"><pre><code class="language-bash">cd infra
+CTX=(
+  -c imageTag=v1
+  -c llmProvider=openai -c llmBaseUrl=&lt;模型端点&gt; -c llmModel=&lt;chat-model&gt;
+  -c embeddingProvider=openai -c embeddingModel=&lt;embedding-model&gt; -c embeddingDims=&lt;dims&gt;
+  -c memoryAcceptanceHost=true
+)
+AWS_REGION=cn-northwest-1 npx cdk deploy agentcore-cn-foundation agentcore-cn-memory \
+  &quot;${CTX[@]}&quot; --profile &lt;cn-profile&gt;
+</code></pre></div>
+<p><code>&lt;模型端点&gt;</code> 是 OpenAI 客户端的 <code>base_url</code>（通常以 <code>/v1</code> 结尾），embedding 默认用同一个端点；<code>&lt;dims&gt;</code> 必须和 embedding 模型实际输出的维度一致。其他参数见 <a href="#params">参数说明</a>。</p>
+<p><code>cdk deploy</code> 会列出要创建的 IAM 权限和安全组规则并询问是否继续，确认后输入 <code>y</code>（非交互环境加 <code>--require-approval never</code>）。生产环境建议先用 <code>npx cdk diff agentcore-cn-foundation agentcore-cn-memory "${CTX[@]}"</code> 看一遍变更。foundation 栈（VPC、Aurora）约 15–20 分钟，memory 栈约 4 分钟。</p>
+<p><strong>5. 取得输出</strong></p>
+<div class="codeblock"><pre><code class="language-bash">aws cloudformation describe-stacks --stack-name agentcore-cn-memory \
+  --query &quot;Stacks[0].Outputs[].[OutputKey,OutputValue]&quot; --output table \
+  --region cn-northwest-1 --profile &lt;cn-profile&gt;
+</code></pre></div>
+<p><code>MemoryEndpoint</code> 是内网 ALB 地址（<code>http://internal-&lt;...&gt;.elb.amazonaws.com.cn</code>），agent 的 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> 就填它；<code>AcceptanceHostId</code> 是验收主机的实例 ID。</p>
+<p><strong>6. 在 VPC 内验证服务</strong></p>
+<div class="codeblock"><pre><code class="language-bash">aws ssm start-session --target &lt;AcceptanceHostId&gt; --region cn-northwest-1 --profile &lt;cn-profile&gt;
+# 以下在主机上执行
+curl -s &lt;MemoryEndpoint&gt;/ping                                                  # {&quot;status&quot;:&quot;Healthy&quot;}
+curl -s -o /dev/null -w '%{http_code}\n' -X POST &lt;MemoryEndpoint&gt;/memories/   # 403：没有身份的请求被拒
+curl -s -o /dev/null -w '%{http_code}\n' &lt;模型端点&gt;/models                    # 200、401 或 403：网络可达
+</code></pre></div>
+<p>三条都符合预期即服务部署成功。第三条返回 200、401 或 403 都说明网络可达（未带 key 时被拒）；超时或连接失败才是不通。它不验证 key；API key、模型名、端点的 IP 允许列表是否正确，要等第一次抽取时看 worker 日志：有 <code>llm usage</code> 就是通的，<code>extraction job … failed</code> 就按 <a href="#ops">常见问题</a> 排查。</p>
+<p>想提前确认 key，可以在主机上带 key 再调一次，应返回 200。key 从 secret 读进变量，不要直接写在命令里留进 shell 历史：</p>
+<div class="codeblock"><pre><code class="language-bash"># 用了 -c modelSecretName 时，把 agentcore-cn/model 换成你的 secret 名
+KEY=$(aws secretsmanager get-secret-value --secret-id agentcore-cn/model --region cn-northwest-1 \
+  --query SecretString --output text | python3 -c 'import json,sys;print(json.load(sys.stdin)[&quot;LLM_API_KEY&quot;])')
+curl -s -o /dev/null -w '%{http_code}\n' -H &quot;Authorization: Bearer $KEY&quot; &lt;模型端点&gt;/models   # 200
+unset KEY
+</code></pre></div>
+<p><strong>7. 接入 agent 并验收</strong></p>
+<p>agent 的 Runtime 要满足：VPC 网络模式、放在同一个 VPC 的私有子网、镜像里装了 <code>agentcore-cn</code>（<code>sdk/</code>）、设置环境变量 <code>AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;</code>（完整要求见 <a href="#runtime">Runtime 接入要点</a>）。然后按 <a href="guidance.html#sample">开发指南 · Sample</a> 部署客服 agent，完成 <a href="#acceptance">五项验收</a>。</p>
+<p><strong>8. 收尾</strong></p>
+<ul>
+<li>删除验收主机：<code>CTX</code> 里改成 <code>-c memoryAcceptanceHost=false</code>，重新执行第 4 步的 <code>cdk deploy</code>。</li>
+<li>生产环境收紧调用方允许列表（<code>-c memoryAllowedPrincipals=...</code>，见 <a href="#allowlist">调用方允许列表</a>）。</li>
+</ul>
+<h2 id="params"><span class="num">2</span>参数说明</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>imageTag</code></td>
+<td>是</td>
+<td>第 3 步的镜像 tag</td>
+</tr>
+<tr>
+<td><code>llmProvider</code> / <code>llmBaseUrl</code> / <code>llmModel</code></td>
+<td>是</td>
+<td><code>openai</code>；端点地址和 chat 模型名</td>
+</tr>
+<tr>
+<td><code>embeddingProvider</code> / <code>embeddingModel</code> / <code>embeddingDims</code></td>
+<td>是</td>
+<td><code>openai</code>；embedding 模型名和维度。维度首次启动后不能修改</td>
+</tr>
+<tr>
+<td><code>embeddingBaseUrl</code></td>
+<td>可选</td>
+<td>embedding 在另一个端点时填写，默认同 <code>llmBaseUrl</code></td>
+</tr>
+<tr>
+<td><code>memoryCollection</code></td>
+<td>建议</td>
+<td>向量表名，默认 <code>agentcore_memory_records</code>。建议把模型和维度写进名字，如 <code>memory_records_&lt;模型&gt;_&lt;维度&gt;</code></td>
+</tr>
+<tr>
+<td><code>modelSecretName</code></td>
+<td>可选</td>
+<td>第 2 步的 secret 名，默认 <code>agentcore-cn/model</code></td>
+</tr>
+<tr>
+<td><code>memoryAcceptanceHost</code></td>
+<td>可选</td>
+<td><code>true</code> 时在私有子网建一台只能经 SSM 登录的 t4g.small，用于 VPC 内验证</td>
+</tr>
+<tr>
+<td><code>vpcId</code></td>
+<td>可选</td>
+<td>复用现有 VPC，见 <a href="#vpc">VPC</a></td>
+</tr>
+<tr>
+<td><code>cpuArchitecture</code></td>
+<td>可选</td>
+<td><code>ARM64</code> 更便宜；此时第 3 步要带 <code>ARCH=ARM64</code></td>
+</tr>
+<tr>
+<td><code>memoryAllowedPrincipals</code></td>
+<td>生产建议</td>
+<td>调用方允许列表，见 <a href="#allowlist">调用方允许列表</a></td>
+</tr>
+<tr>
+<td><code>pipIndexUrl</code></td>
+<td>可选</td>
+<td>CodeBuild 构建镜像时用的 PyPI 镜像，默认阿里云 <code>https://mirrors.aliyun.com/pypi/simple/</code>（<code>infra/cdk.json</code>）。改它要重新部署构建栈</td>
+</tr>
+<tr>
+<td><code>prefix</code></td>
+<td>可选</td>
+<td>资源名前缀，默认 <code>agentcore-cn</code>：决定栈名（<code>&lt;prefix&gt;-build</code> 等）和 ECR 仓库 <code>&lt;prefix&gt;/*</code>；非默认值时 <code>build-images.sh</code> 要带 <code>PREFIX=&lt;prefix&gt;</code></td>
+</tr>
+<tr>
+<td><code>testMode</code></td>
+<td>测试环境</td>
+<td><code>true</code>：关闭删除保护、数据随栈删除、Aurora 无 reader、api 单副本。生产不要开</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>build-images.sh</code> 的可选环境变量：<code>ARCH=ARM64</code>（与 <code>cpuArchitecture</code> 一致）、<code>PREFIX</code>、<code>BASE_IMAGE_PYTHON</code>（<code>public.ecr.aws</code> 不可达时，指向同步到中国区 ECR 的 python 基础镜像）。</p>
+<p><strong>同一账号、同一区域部署第二套</strong>：所有 <code>cdk deploy</code> / <code>cdk destroy</code> 都加一个不同的 <code>-c prefix=&lt;prefix&gt;</code>，<code>build-images.sh</code> 前面加 <code>PREFIX=&lt;prefix&gt;</code>；两套可以共用同一个模型 secret，要分开时用 <code>-c modelSecretName</code> 指定。验收主机的启动模板名已按栈唯一（<code>cdk.json</code> 里开了相应的 CDK 特性开关），不会冲突。</p>
+<div class="callout warn"><b>zsh 用户注意</b>
+<p>不要写成 <code>CTX="-c a=1 -c b=2"</code> 再 <code>npx cdk deploy $CTX</code>：zsh 默认不对变量分词，整串会变成一个参数。用上面的数组写法 <code>"${CTX[@]}"</code>（bash / zsh 通用）。</p>
+</div>
+<h2 id="model"><span class="num">3</span>模型端点</h2>
+<p>Memory 服务用两个模型：<strong>chat</strong> 模型抽取事实和偏好、生成摘要和 episode；<strong>embedding</strong> 模型做向量化和检索。</p>
+<ul>
+<li>端点必须能从 VPC 私有子网访问到：国内模型服务、客户自建的模型网关、或经代理访问 global 模型都可以。部署前从 VPC 内 <code>curl</code> 一次确认。</li>
+<li>chat 模型要支持非流式调用和 JSON 输出（<code>response_format=json_object</code>）。</li>
+<li><strong>embedding 维度和向量表绑定</strong>：以后更换 embedding 模型或维度时，必须同时换一个新的 <code>memoryCollection</code>，旧记录要重新导入。</li>
+<li>端点按来源 IP 限制访问时，把 foundation 栈新建的 NAT 出口 IP 加进允许列表（新建 VPC 后用 <code>aws ec2 describe-nat-gateways --filter Name=tag:aws:cloudformation:stack-name,Values=agentcore-cn-foundation --query "NatGateways[].NatGatewayAddresses[].PublicIp" --region cn-northwest-1</code> 查）。</li>
+<li>agent 自己用的对话模型和 Memory 服务的模型分开配置，可以用同一个端点。</li>
+</ul>
+<h2 id="vpc"><span class="num">4</span>VPC 与网络</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>选择</th>
+<th>做法</th>
+<th>注意</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>新建（默认）</td>
+<td>foundation 栈建 2 AZ 的 VPC 和 1 个 NAT</td>
+<td>最简单</td>
+</tr>
+<tr>
+<td>复用</td>
+<td><code>-c vpcId=vpc-xxxx</code></td>
+<td>必须有<strong>能出网的私有子网</strong>（NAT 或等价出口）：api 要访问 STS，worker 要访问模型端点</td>
+</tr>
+</tbody>
+</table></div>
+<p>AgentCore Runtime 只支持部分可用区：cn-north-1 只支持 AZ ID <code>cnn1-az1</code>、<code>cnn1-az2</code>，cn-northwest-1 三个都支持。新建 VPC 时取前两个可用区，已实测落在支持的 AZ 上；复用 VPC 时，确认 Runtime 要用的私有子网在支持的 AZ 里（<code>aws ec2 describe-subnets --query "Subnets[].[SubnetId,AvailabilityZoneId]"</code>）。</p>
+<p>内网 ALB 只放行 VPC CIDR，Memory 服务不对公网开放。</p>
+<h2 id="allowlist"><span class="num">5</span>调用方允许列表</h2>
+<p>服务用预签名 STS <code>GetCallerIdentity</code> 识别调用方的 IAM 身份，再按 ARN 允许列表放行（原理见 <a href="design.html#security">设计说明 · 安全</a>）。默认允许列表是本账号的任意 assumed-role：</p>
+<div class="codeblock"><pre><code class="language-text">arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/*
+</code></pre></div>
+<p>Runtime 执行角色、验收主机角色、SSO 角色都属于 assumed-role；<strong>IAM 用户不在其中</strong>，用 IAM 用户的长期 key 调用会得到 403。生产环境收紧到具体角色，多个用逗号分隔：</p>
+<div class="codeblock"><pre><code class="language-text">-c memoryAllowedPrincipals=arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/&lt;RuntimeRole&gt;/*,arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/&lt;运维角色&gt;/*
+</code></pre></div>
+<h2 id="runtime"><span class="num">6</span>Runtime 接入要点</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>项</th>
+<th>要求</th>
+<th>原因</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>网络模式</td>
+<td><strong>VPC</strong></td>
+<td>Memory 服务在内网 ALB 后面，PUBLIC 模式的 Runtime 访问不到（见 <a href="design.html#network">设计说明 · 网络接入</a>）</td>
+</tr>
+<tr>
+<td>子网</td>
+<td>Memory 所在 VPC 的私有子网</td>
+<td>还需要出网：拉镜像、写日志、调模型、服务端验签用到 STS</td>
+</tr>
+<tr>
+<td>安全组</td>
+<td>出站允许访问 ALB 的 TCP 80（默认全出站即可）</td>
+<td>ALB 已放行整个 VPC CIDR</td>
+</tr>
+<tr>
+<td>环境变量</td>
+<td><code>AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;</code></td>
+<td>不设时 <code>agentcore-cn</code> 什么都不做</td>
+</tr>
+<tr>
+<td>镜像</td>
+<td>ARM64，装了 <code>agentcore-cn</code></td>
+<td>Runtime 只跑 ARM64；路由在 botocore 层生效</td>
+</tr>
+<tr>
+<td>执行角色</td>
+<td>ECR 拉取、CloudWatch Logs、读取模型 secret。<strong>不需要</strong> Memory 的 IAM 权限</td>
+<td>服务只看调用方 ARN 是否在允许列表内</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="local"><span class="num">7</span>在本机调用 Memory API（可选）</h2>
+<p>想在本机跑开发指南里的 Python 脚本时，用 SSM 把内网 ALB 转发到本机（本地只监听 127.0.0.1）：</p>
+<div class="codeblock"><pre><code class="language-bash"># 终端 1：保持运行。host 填 &lt;MemoryEndpoint&gt; 去掉 http:// 之后的主机名
+aws ssm start-session --target &lt;AcceptanceHostId&gt; \
+  --document-name AWS-StartPortForwardingSessionToRemoteHost \
+  --parameters '{&quot;host&quot;:[&quot;&lt;ALB 主机名&gt;&quot;],&quot;portNumber&quot;:[&quot;80&quot;],&quot;localPortNumber&quot;:[&quot;18080&quot;]}' \
+  --region cn-northwest-1 --profile &lt;cn-profile&gt;
+
+# 终端 2
+python3 -m venv .venv &amp;&amp; source .venv/bin/activate
+pip install bedrock-agentcore ./sdk
+export AWS_PROFILE=&lt;cn-profile&gt; AGENTCORE_CN_MEMORY_ENDPOINT=http://localhost:18080
+python - &lt;&lt;'EOF'
+from bedrock_agentcore.memory import MemoryClient
+c = MemoryClient(region_name=&quot;cn-northwest-1&quot;)
+m = c.create_or_get_memory(name=&quot;deploy_check&quot;, event_expiry_days=7, strategies=[
+    {&quot;semanticMemoryStrategy&quot;: {&quot;name&quot;: &quot;facts&quot;, &quot;namespaces&quot;: [&quot;/users/{actorId}/facts&quot;]}}])
+print(m[&quot;id&quot;], m[&quot;status&quot;])                          # deploy_check-xxxxxxxxxx ACTIVE
+c.delete_memory_and_wait(m[&quot;id&quot;], poll_interval=1)
+EOF
+</code></pre></div>
+<p>本机凭证必须是允许列表里的 assumed-role 身份（SSO 角色或 <code>aws sts assume-role</code> 的临时凭证），IAM 用户会得到 <code>AccessDeniedException: ... is not allowed to access this memory service</code>。</p>
+<h2 id="acceptance"><span class="num">8</span>验收</h2>
+<p>用开发指南的客服 agent（<code>examples/memory-cs-agent</code>）验收，五项都通过即视为接入成功（即 <a href="guidance.html#standard">迁移标准</a> 的验证部分）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>标准</th>
+<th>怎么验</th>
+<th>通过条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>①</td>
+<td>短期记忆</td>
+<td><a href="guidance.html#s5">S5</a>：同一 session 两轮，第 2 轮问"帮我看看最近的订单"</td>
+<td>不再要求提供客户 ID，直接列出订单</td>
+</tr>
+<tr>
+<td>②</td>
+<td>长期抽取</td>
+<td><a href="guidance.html#s6">S6</a>：按 namespace 列记录</td>
+<td>facts / preferences / summary 都有记录</td>
+</tr>
+<tr>
+<td>③</td>
+<td>长期召回</td>
+<td><a href="guidance.html#s7">S7</a>：alice 新 session 问"我有个耳机想退款"</td>
+<td>不问 ID，直接针对 ORD-5521 办理，并按偏好回复</td>
+</tr>
+<tr>
+<td>④</td>
+<td>actor 隔离</td>
+<td><a href="guidance.html#s8">S8</a>：bob 问同一句</td>
+<td>被要求提供客户 ID</td>
+</tr>
+<tr>
+<td>⑤</td>
+<td>入站鉴权</td>
+<td><a href="guidance.html#s4">S4</a>：匿名 <code>curl</code> invocations URL</td>
+<td>HTTP 403</td>
+</tr>
+</tbody>
+</table></div>
+<p>用到 IngestData（导入历史 / CRM 数据）时，再按 <a href="guidance.html#api-examples">开发指南 · 常用请求示例</a> 检查：返回 <code>sessionId</code>；同一个 <code>clientToken</code> 重复调用返回同一个 <code>sessionId</code>；ListActors 不含该 actor（内容不进短期记忆）；1 分钟内该 actor 的 namespace 下出现记录。</p>
+<h2 id="ops"><span class="num">9</span>运维与排障</h2>
+<h3 id="日志">日志</h3>
+<p>memory 栈为 api 和 worker 各建一个日志组（名字含 <code>apiLogs</code> / <code>workerLogs</code>，保留 1 个月）：</p>
+<div class="codeblock"><pre><code class="language-bash">aws logs describe-log-groups --log-group-name-prefix agentcore-cn-memory \
+  --query 'logGroups[].logGroupName' --output text --region cn-northwest-1 --profile &lt;cn-profile&gt;
+
+# worker 里的模型用量，形如：llm usage model=&lt;chat-model&gt; input_tokens=1234 output_tokens=210
+aws logs filter-log-events --log-group-name &lt;worker 日志组&gt; --filter-pattern '&quot;llm usage&quot;' \
+  --start-time $(( ($(date +%s) - 3600) * 1000 )) --query 'events[].message' --output text \
+  --region cn-northwest-1 --profile &lt;cn-profile&gt;
+</code></pre></div>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>日志</th>
+<th>位置</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>extraction worker started</code></td>
+<td>worker</td>
+<td>worker 已启动</td>
+</tr>
+<tr>
+<td><code>llm usage model=… input_tokens=… output_tokens=…</code></td>
+<td>worker</td>
+<td>一次模型调用的 token 用量（summary / episodic / reflection；semantic / preference 由 mem0 调用，不记这一行）</td>
+</tr>
+<tr>
+<td><code>extraction job job-… failed</code> + 堆栈</td>
+<td>worker</td>
+<td>抽取失败，通常是模型端点、key、模型名或维度问题；尝试 3 次（<code>WORKER_MAX_ATTEMPTS</code>）后变成 FAILED</td>
+</tr>
+<tr>
+<td><code>housekeeping deleted N expired events</code></td>
+<td>worker</td>
+<td>过期事件清理生效</td>
+</tr>
+<tr>
+<td><code>strategy … is not executed by this service</code></td>
+<td>worker</td>
+<td>配置了 self-managed 策略（只保存不执行）</td>
+</tr>
+<tr>
+<td><code>list scan hit MEMORY_LIST_SCAN_LIMIT</code></td>
+<td>api / worker</td>
+<td>单个 namespace 记录过多，见 <a href="design.html#storage">设计说明 · 存储</a></td>
+</tr>
+<tr>
+<td><code>Failed to load spaCy … model</code></td>
+<td>api / worker</td>
+<td>可忽略，不影响向量检索</td>
+</tr>
+<tr>
+<td><code>unhandled error</code></td>
+<td>api</td>
+<td>500 <code>ServiceException</code> 的堆栈</td>
+</tr>
+</tbody>
+</table></div>
+<p>建议对 ALB 5xx、健康目标数为 0、Aurora ACU 长时间贴近上限设置告警。</p>
+<p>修好原因后，失败的抽取任务可以重跑（在能访问 ALB、装了 <code>agentcore-cn</code> 的环境中）：</p>
+<div class="codeblock"><pre><code class="language-python">import boto3
+
+data = boto3.client(&quot;bedrock-agentcore&quot;, region_name=&quot;cn-northwest-1&quot;)
+jobs = data.list_memory_extraction_jobs(memoryId=&quot;&lt;memory-id&gt;&quot;)        # 只返回 FAILED 任务
+data.start_memory_extraction_job(memoryId=&quot;&lt;memory-id&gt;&quot;, extractionJob={&quot;jobId&quot;: &quot;job-...&quot;})
+</code></pre></div>
+<h3 id="常见问题">常见问题</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>现象</th>
+<th>原因</th>
+<th>处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>推了新镜像，服务没更新 / 新旧版本混跑</td>
+<td>复用了同一个镜像 tag</td>
+<td>每次构建用新 tag，<code>cdk deploy</code> 带 <code>-c imageTag=&lt;新 tag&gt;</code></td>
+</tr>
+<tr>
+<td>资源建到了别的区域 / 找不到栈</td>
+<td>shell 里的 <code>AWS_REGION</code> 覆盖了 profile 的区域</td>
+<td><code>env | grep '^AWS_'</code> 检查；CLI 带 <code>--region</code>，CDK / 脚本前缀 <code>AWS_REGION=cn-northwest-1</code></td>
+</tr>
+<tr>
+<td><code>scripts/build-images.sh</code> 构建失败，日志 <code>No matching distribution found for &lt;包&gt;==&lt;版本&gt;</code></td>
+<td>国内 PyPI 镜像同步滞后（lock 文件里的版本刚发布）。lock 文件只锁定至少约一周前发布的版本，镜像通常已同步</td>
+<td>换一个镜像重新部署构建栈：<code>AWS_REGION=cn-northwest-1 npx cdk deploy agentcore-cn-build -c pipIndexUrl=https://mirrors.cloud.tencent.com/pypi/simple/ --profile &lt;cn-profile&gt;</code>，再用新 tag 重跑脚本</td>
+</tr>
+<tr>
+<td><code>build-images.sh</code> 报 <code>not a git repository</code></td>
+<td>代码不是 git 仓库</td>
+<td>用 <code>git clone</code>，或在代码目录 <code>git init &amp;&amp; git add -A &amp;&amp; git commit -m init</code></td>
+</tr>
+<tr>
+<td><code>cdk deploy</code> 报参数错误，或配置与预期不符</td>
+<td>zsh 没有对 <code>$CTX</code> 分词，或某次部署漏了参数</td>
+<td>用数组 <code>"${CTX[@]}"</code>，每次传同一份</td>
+</tr>
+<tr>
+<td>403 <code>… is not allowed to access this memory service</code></td>
+<td>调用方 ARN 不在允许列表（常见：IAM 用户、允许列表漏了某个角色）</td>
+<td>用 assumed-role 身份，或调整 <code>memoryAllowedPrincipals</code> 重新部署</td>
+</tr>
+<tr>
+<td>403 <code>Missing caller identity</code></td>
+<td>调用方没装 <code>agentcore-cn</code>、client 在安装前创建，或用了 AWS CLI 调 Memory API</td>
+<td>装 <code>agentcore-cn</code> 并设置 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code>；Memory API 用 Python 调用</td>
+</tr>
+<tr>
+<td><code>Could not verify caller identity</code></td>
+<td>api 任务访问不了 STS</td>
+<td>检查 NAT，或建 STS 接口 VPC Endpoint</td>
+</tr>
+<tr>
+<td>写入后一直没有长期记录；worker 日志 <code>extraction job … failed</code></td>
+<td>模型端点不可达、key 错误、模型名不对</td>
+<td>在验收主机上 <code>curl &lt;模型端点&gt;/models</code> 确认连通，核对 secret 和模型名；修好后重跑 FAILED 任务</td>
+</tr>
+<tr>
+<td>抽取报维度不匹配</td>
+<td><code>embeddingDims</code> 与模型输出不一致，或在已有向量表上换了模型</td>
+<td>用正确维度和<strong>新的</strong> <code>memoryCollection</code> 重新部署</td>
+</tr>
+<tr>
+<td>任务起不来：secret 键不存在</td>
+<td>secret JSON 缺 <code>LLM_API_KEY</code> 或 <code>EMBEDDING_API_KEY</code></td>
+<td>补齐键后重新部署</td>
+</tr>
+<tr>
+<td>agent 调 Memory 超时</td>
+<td>Runtime 不是 VPC 模式，或子网 / 安全组不对</td>
+<td>改为 VPC 模式、私有子网；在验收主机上 <code>curl &lt;MemoryEndpoint&gt;/ping</code> 对照</td>
+</tr>
+<tr>
+<td>栈处于 <code>ROLLBACK_COMPLETE</code></td>
+<td>首次创建失败</td>
+<td>看栈事件找原因，删除栈后重新部署</td>
+</tr>
+<tr>
+<td>ECS 部署失败并自动回滚</td>
+<td>新任务健康检查不过</td>
+<td>看 api 日志组里新任务的启动日志；服务开了部署熔断，会回到上一版本</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="upgrade"><span class="num">10</span>更新镜像与模型</h2>
+<p><strong>更新服务镜像</strong>：构建一个新 tag，用同一份 <code>CTX</code>（只换 <code>imageTag</code>）重新部署。不要重复使用同一个 tag：CloudFormation 看到 tag 没变就不会更新任务定义。</p>
+<div class="codeblock"><pre><code class="language-bash">AWS_PROFILE=&lt;cn-profile&gt; AWS_REGION=cn-northwest-1 scripts/build-images.sh v2
+cd infra   # CTX 里把 imageTag 换成 v2
+AWS_REGION=cn-northwest-1 npx cdk deploy agentcore-cn-memory &quot;${CTX[@]}&quot; --profile &lt;cn-profile&gt;
+</code></pre></div>
+<p><strong>更换模型</strong>：chat 模型直接改 <code>llmModel</code> 重新部署；embedding 模型或维度变化时，必须同时换 <code>memoryCollection</code>，旧记录用 ListMemoryRecords → BatchCreateMemoryRecords 迁移。</p>
+<p><strong>升级 mem0</strong>：服务锁定 <code>mem0ai==2.2.1</code>，升级流程见 <a href="design.html#deps">设计说明 · 依赖与升级</a>。</p>
+<h2 id="cleanup"><span class="num">11</span>清理</h2>
+<div class="callout bad"><b>生产环境先确认再删</b>
+<p>DeleteMemory 会立即删除该 memory 的全部事件，并尽力删除它的长期记录（删除失败时只在 api 日志里记一条 warning，可能残留记录）。非 <code>testMode</code> 部署的 Aurora 有删除保护，删栈时保留快照。执行前先确认影响范围并备份。</p>
+</div>
+<p>按依赖倒序清理（<code>cdk destroy</code> 会要求确认，输入 <code>y</code>；非交互环境加 <code>--force</code>）：</p>
+<div class="codeblock"><pre><code class="language-bash"># 1. 开发指南里建的 Runtime、角色和 memory（S9）。Runtime 的安全组要等它的 ENI 释放后才能删，
+#    实测可能要几个小时；不先删掉它，第 2 步删 VPC 会失败
+# 2. Memory 服务与基础设施
+cd infra
+AWS_REGION=cn-northwest-1 npx cdk destroy agentcore-cn-memory agentcore-cn-foundation &quot;${CTX[@]}&quot; --profile &lt;cn-profile&gt;
+# 3. 构建栈
+AWS_REGION=cn-northwest-1 npx cdk destroy agentcore-cn-build &quot;${CTX[@]}&quot; --profile &lt;cn-profile&gt;
+# 4. 模型凭证（默认有 7–30 天恢复期；加 --force-delete-without-recovery 立即删除）
+aws secretsmanager delete-secret --secret-id agentcore-cn/model --region cn-northwest-1 --profile &lt;cn-profile&gt;
+</code></pre></div>
+<ul>
+<li><strong>Aurora 删除保护</strong>：非 <code>testMode</code> 部署时，删除保护会让 foundation 栈删除失败。确认要删后，先关闭删除保护（这是一项需要明确确认的生产变更），再重新执行第 2 步：</li>
+</ul>
+<p><code>bash
+  aws rds modify-db-cluster --db-cluster-identifier &lt;集群 ID&gt; --no-deletion-protection --apply-immediately \
+    --region cn-northwest-1 --profile &lt;cn-profile&gt;</code></p>
+<ul>
+<li><strong>foundation 栈 <code>DELETE_FAILED</code></strong>：多半是 VPC 里还有 Runtime 的 ENI（类型 <code>agentic_ai</code>，由服务管理，不能手工删除）。Runtime 删除后这些 ENI 可能几个小时才释放（cn-north-1 实测超过 3.5 小时）。用 <code>aws ec2 describe-network-interfaces --filters Name=group-id,Values=&lt;runtime-sg&gt;</code> 确认为空后，删掉 Runtime 的安全组，再重新执行第 2 步。</li>
+<li><strong>复用 VPC（<code>-c vpcId</code>）时</strong>：foundation 栈不删除 VPC，残留的 Runtime ENI 不会挡住第 2 步；但 Runtime 的安全组仍要等 ENI 释放后才能删（实测几分钟到几个小时）。</li>
+<li><strong>删栈后会留下的资源</strong>，确认不再需要后手工删除：Aurora 最终快照（非 <code>testMode</code> 时保留）、ECR 仓库 <code>agentcore-cn/*</code>（非 <code>testMode</code> 时保留）、日志组（memory 栈的 <code>apiLogs</code> / <code>workerLogs</code>、<code>/aws/codebuild/agentcore-cn-images*</code>、<code>/aws/lambda/agentcore-cn-build-CustomS3AutoDelete*</code>、<code>/aws/ecs/containerinsights/agentcore-cn/performance</code>、Runtime 的 <code>/aws/bedrock-agentcore/runtimes/&lt;runtime-id&gt;-DEFAULT</code>）。ECR 仓库用 <code>aws ecr delete-repository --force</code> 删除。</li>
+<li>CDK bootstrap 栈 <code>CDKToolkit</code> 可能还被账号里的其他 CDK 应用使用，不要删。</li>
+</ul>
+<h2 id="cost"><span class="num">12</span>成本构成</h2>
+<p>按客户账号内实际资源计费，单价以中国区定价页为准。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>成本项</th>
+<th>默认规格</th>
+<th>影响因素 / 优化</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Aurora Serverless v2</td>
+<td>writer + reader，各 0.5–8 ACU；存储、I/O、备份</td>
+<td>通常是最大的固定成本。低负载停在 0.5 ACU；<code>testMode</code> 不建 reader</td>
+</tr>
+<tr>
+<td>Fargate</td>
+<td>api × 2 + worker × 1，各 1 vCPU / 2 GB，7×24</td>
+<td><code>-c cpuArchitecture=ARM64</code> 降低单价；抽取积压时只加 worker</td>
+</tr>
+<tr>
+<td>内网 ALB</td>
+<td>1 个</td>
+<td>按小时 + LCU</td>
+</tr>
+<tr>
+<td>NAT 网关</td>
+<td>新建 VPC 时 1 个</td>
+<td>按小时 + 流量；模型调用和 STS 调用都经过 NAT。复用 VPC 时可共享已有 NAT</td>
+</tr>
+<tr>
+<td>模型调用</td>
+<td>客户自选</td>
+<td>每个抽取任务（一个 session 的一批事件）：semantic / userPreference 各 ≥1 次 LLM + embedding，summary 1 次，episodic 1 次 + reflection 1 次；每次检索 1 次 embedding。调大 <code>EXTRACTION_DELAY_SECONDS</code> 可以合并更多事件</td>
+</tr>
+<tr>
+<td>其他</td>
+<td>CloudWatch Logs（保留 1 个月）、Container Insights、Secrets Manager、ECR、CodeBuild</td>
+<td>通常较小</td>
+</tr>
+</tbody>
+</table></div>
+<footer>sample-agentcore-china-regions-memory · Memory · 部署手册 · 命令中的 &lt;占位符&gt; 需替换为自己的值</footer>
+</main>
+</div>
+<button id="top" title="回到顶部">↑</button>
+<script>
+(function () {
+  var esc = function (s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+
+  // Minimal syntax highlighter: one combined regex per language, first matching group wins.
+  var JAVA_KW = 'abstract|boolean|break|case|catch|class|continue|default|do|double|else|enum|extends|final|finally|float|for|if|implements|import|instanceof|int|interface|long|new|null|package|private|protected|public|record|return|short|static|super|switch|this|throw|throws|true|false|try|var|void|while';
+  var RULES = {
+    java: [
+      ['c', /\/\*[\s\S]*?\*\/|\/\/[^\n]*/],
+      ['s', /"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])'/],
+      ['a', /@[A-Za-z_]\w*/],
+      ['k', new RegExp('\\b(?:' + JAVA_KW + ')\\b')],
+      ['t', /\b[A-Z][A-Za-z0-9_]*\b/],
+      ['n', /\b\d+(?:\.\d+)?[dDfFlL]?\b/]
+    ],
+    xml: [
+      ['c', /<!--[\s\S]*?-->/],
+      ['s', /"[^"\n]*"/],
+      ['t', /<\/?[\w.:-]+|\/?>|<\?xml|\?>/],
+      ['a', /\b[\w:-]+(?==)/]
+    ],
+    bash: [
+      ['c', /(?:^|(?<=\s))#[^\n]*/],
+      ['s', /'[^']*'|"(?:\\.|[^"\\])*"/],
+      ['v', /\$\{[^}]+\}|\$\([^)]*\)|\$[A-Za-z_]\w*/],
+      ['f', /(?:^|(?<=\s))--?[A-Za-z][\w.-]*/],
+      ['k', /\b(?:if|then|else|elif|fi|for|in|do|done|while|case|esac|export|set|echo|read|cat|cd|chmod|curl|java|mvn|aws|jq|sudo|brew|docker|exit|return|EOF)\b/]
+    ],
+    properties: [
+      ['c', /#[^\n]*/],
+      ['a', /^[\w.-]+(?==)/m],
+      ['v', /\$\{[^}]+\}/]
+    ],
+    python: [
+      ['c', /#[^\n]*/],
+      ['s', /"""[\s\S]*?"""|'''[\s\S]*?'''|[rbf]?"(?:\\.|[^"\\\n])*"|[rbf]?'(?:\\.|[^'\\\n])*'/],
+      ['a', /@[A-Za-z_][\w.]*/],
+      ['k', /\b(?:and|as|assert|async|await|break|class|continue|def|del|elif|else|except|False|finally|for|from|global|if|import|in|is|lambda|None|nonlocal|not|or|pass|raise|return|True|try|while|with|yield)\b/],
+      ['f', /\b[A-Za-z_]\w*(?=\()/],
+      ['n', /\b\d+(?:\.\d+)?\b/]
+    ],
+    json: [
+      ['a', /"(?:\\.|[^"\\])*"(?=\s*:)/],
+      ['s', /"(?:\\.|[^"\\])*"/],
+      ['k', /\b(?:true|false|null)\b/],
+      ['n', /-?\b\d+(?:\.\d+)?\b/]
+    ],
+    sql: [
+      ['c', /--[^\n]*/],
+      ['s', /'[^']*'/],
+      ['k', /\b(?:CREATE|TABLE|INDEX|ALTER|ADD|COLUMN|IF|NOT|EXISTS|NULL|PRIMARY|KEY|REFERENCES|ON|DELETE|CASCADE|DEFAULT|UNIQUE|USING|WHERE|SELECT|FROM|INSERT|INTO|VALUES|UPDATE|SET|AND|OR|EXTENSION|TEXT|INTEGER|JSONB|TIMESTAMPTZ)\b/i],
+      ['n', /\b\d+\b/]
+    ],
+    tree: [],
+    output: []
+  };
+
+  function detect(text) {
+    if (/^\s*(<\?xml|<project)/.test(text)) return 'xml';
+    if (/^\s*(package |import |@Tool|public |@[A-Z])/m.test(text) && /[;{]\s*$/m.test(text)) return 'java';
+    if (/├──|└──/.test(text)) return 'tree';
+    if (/^(Account=|\.\.\. )/.test(text)) return 'output';
+    if (/^(spring|server|demo)\.[\w.-]+=/m.test(text)) return 'properties';
+    if (/^\s*FROM\s/m.test(text)) return 'dockerfile';
+    return 'bash';
+  }
+  RULES.typescript = RULES.java; RULES.javascript = RULES.java;
+  RULES.dockerfile = [['c', /#[^\n]*/], ['s', /"[^"\n]*"/], ['k', /^\s*(?:FROM|WORKDIR|COPY|RUN|ENV|EXPOSE|ENTRYPOINT|USER|AS)\b|\bAS\b/m]];
+
+  function highlight(text, lang) {
+    var rules = RULES[lang] || [];
+    if (!rules.length) return esc(text);
+    var src = rules.map(function (r) { return '(' + r[1].source + ')'; }).join('|');
+    var flags = 'gm';
+    var re = new RegExp(src, flags), out = '', last = 0, m;
+    while ((m = re.exec(text)) !== null) {
+      if (m[0] === '') { re.lastIndex++; continue; }
+      out += esc(text.slice(last, m.index));
+      for (var i = 1; i < m.length; i++) if (m[i] !== undefined) { out += '<span class="tok-' + rules[i - 1][0] + '">' + esc(m[0]) + '</span>'; break; }
+      last = m.index + m[0].length;
+    }
+    return out + esc(text.slice(last));
+  }
+
+  var LABEL = { java: 'Java', xml: 'XML', bash: 'Shell', properties: 'Properties', tree: '项目结构', dockerfile: 'Dockerfile', output: '输出', python: 'Python', json: 'JSON', sql: 'SQL', typescript: 'TypeScript', javascript: 'JavaScript' };
+  document.querySelectorAll('.codeblock').forEach(function (block) {
+    var pre = block.querySelector('pre'), code = pre && pre.querySelector('code');
+    if (!code) return;
+    var m = /language-(\w+)/.exec(code.className || ''), hinted = m && m[1];
+    var ALIAS = { sh: 'bash', shell: 'bash', zsh: 'bash', console: 'bash', py: 'python', text: 'output', txt: 'output', ts: 'typescript', js: 'javascript', yaml: 'properties', ini: 'properties' };
+    if (hinted && ALIAS[hinted]) hinted = ALIAS[hinted];
+    var text = code.textContent, lang = (hinted && (RULES[hinted] || hinted === 'output')) ? hinted : detect(text);
+    try { code.innerHTML = highlight(text, lang); } catch (e) { /* keep plain text */ }
+    var head = document.createElement('div');
+    head.className = 'codehead';
+    head.innerHTML = '<span class="dots"><i></i><i></i><i></i></span><span class="lang">' + (LABEL[lang] || lang) + '</span>';
+    var btn = document.createElement('button');
+    btn.className = 'copy'; btn.textContent = '复制';
+    btn.addEventListener('click', function () {
+      navigator.clipboard.writeText(text).then(function () {
+        btn.textContent = '✓ 已复制'; btn.classList.add('done');
+        setTimeout(function () { btn.textContent = '复制'; btn.classList.remove('done'); }, 1500);
+      });
+    });
+    head.appendChild(btn);
+    block.insertBefore(head, pre);
+  });
+
+  // Scrollspy, reading progress, back-to-top.
+  var links = Array.prototype.slice.call(document.querySelectorAll('nav a[href^="#"]'));
+  var targets = links.map(function (a) { return document.getElementById(a.getAttribute('href').slice(1)); });
+  var bar = document.getElementById('progress'), topBtn = document.getElementById('top');
+  function onScroll() {
+    var y = window.scrollY, h = document.documentElement.scrollHeight - window.innerHeight;
+    bar.style.width = (h > 0 ? (y / h) * 100 : 0) + '%';
+    topBtn.classList.toggle('show', y > 600);
+    var idx = 0;
+    targets.forEach(function (t, i) { if (t && t.getBoundingClientRect().top < 120) idx = i; });
+    links.forEach(function (a, i) { a.classList.toggle('active', i === idx); });
+  }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  topBtn.addEventListener('click', function () { window.scrollTo({ top: 0 }); });
+  onScroll();
+})();
+</script>
+</body>
+</html>

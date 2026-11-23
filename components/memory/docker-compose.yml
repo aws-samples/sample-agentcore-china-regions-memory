@@ -1,0 +1,41 @@
+# Local development: PostgreSQL + pgvector, the API and the extraction worker.
+# LLM / embedding endpoints are taken from your shell (LLM_BASE_URL, LLM_API_KEY, LLM_MODEL, EMBEDDING_*).
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: agentcore_memory
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      retries: 30
+
+  api: &service
+    build:
+      context: .
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
+    command: ["api"]
+    ports: ["8080:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment: &env
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/agentcore_memory
+      AWS_REGION: ${AWS_REGION:-cn-north-1}
+      MEMORY_ACCOUNT_ID: ${MEMORY_ACCOUNT_ID:-000000000000}
+      MEMORY_AUTH_DISABLED: "true"
+      LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.deepseek.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-deepseek-chat}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-https://api.siliconflow.cn/v1}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-m3}
+      EMBEDDING_DIMS: ${EMBEDDING_DIMS:-1024}
+
+  worker:
+    <<: *service
+    command: ["worker"]
+    ports: []

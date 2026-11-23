@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentcore-cn"
+version = "0.1.0"
+description = "Glue for Amazon Bedrock AgentCore in AWS China regions: route Memory API calls to a self-hosted, wire-compatible service"
+license = { text = "MIT-0" }
+requires-python = ">=3.10"
+dependencies = ["botocore>=1.40,<2"]
+
+[project.optional-dependencies]
+test = ["pytest", "boto3", "bedrock-agentcore"]
+
+[tool.setuptools]
+packages = ["agentcore_cn"]

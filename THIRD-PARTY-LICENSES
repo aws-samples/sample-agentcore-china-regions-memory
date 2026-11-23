@@ -1,0 +1,36 @@
+Third-party software used by this sample
+========================================
+
+This repository does not redistribute third-party packages. It declares them as dependencies
+(components/memory/pyproject.toml and requirements.lock, sdk/pyproject.toml,
+examples/memory-cs-agent/requirements.txt and requirements.lock, examples/memory-hands-on/requirements.txt,
+infra/package.json and package-lock.json); they are downloaded from their public registries when you build or
+deploy. Their licenses apply to them. The main direct dependencies are:
+
+Memory service (components/memory)
+  mem0ai 2.2.1 ........................ Apache-2.0
+  fastapi ............................. MIT
+  uvicorn ............................. BSD-3-Clause
+  psycopg, psycopg-binary, psycopg-pool  LGPL-3.0-only (used unmodified as a library)
+  openai .............................. Apache-2.0
+  boto3 / botocore .................... Apache-2.0
+  httpx ............................... BSD-3-Clause
+  The service stores vectors with the pgvector extension of Amazon Aurora PostgreSQL (PostgreSQL License).
+
+Client routing package (sdk)
+  botocore ............................ Apache-2.0
+
+Sample agent (examples)
+  bedrock-agentcore ................... Apache-2.0
+  strands-agents ...................... Apache-2.0
+  aws-opentelemetry-distro ............ Apache-2.0
+
+Infrastructure (infra)
+  aws-cdk-lib, aws-cdk, constructs .... Apache-2.0
+
+Code adapted from other projects
+  examples/memory-cs-agent/customer_service_tools.py and examples/memory-hands-on/customer_service_tools.py are
+  copied from aws-samples/sample-strands-agents-hands-on-workshop (samples/shared/customer_service_tools.py),
+  licensed under MIT-0.
+
+The full resolved dependency sets, with versions, are in the lock files listed above.
