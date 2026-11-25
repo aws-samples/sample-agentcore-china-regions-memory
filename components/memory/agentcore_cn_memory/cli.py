@@ -17,11 +17,19 @@ def _components(settings: Settings):
     return db, RecordStore(build_mem0(settings), settings)
 
 
+def configure_logging() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    # httpx logs every request URL at INFO. The caller-identity check fetches the caller's presigned STS URL, which is a
+    # short-lived bearer credential, so it must never reach the logs.
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="agentcore-cn-memory")
     parser.add_argument("command", choices=["api", "worker", "migrate"])
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    configure_logging()
     settings = Settings()
 
     if args.command == "migrate":

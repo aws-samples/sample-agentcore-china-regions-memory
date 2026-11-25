@@ -24,7 +24,7 @@ class FakeEmbedder:
     def embed(self, text, memory_action=None):
         vec = [0.0] * DIMS
         for token in re.findall(r"\w+", text.lower()):
-            vec[int(hashlib.md5(token.encode()).hexdigest(), 16) % DIMS] += 1.0
+            vec[int(hashlib.md5(token.encode(), usedforsecurity=False).hexdigest(), 16) % DIMS] += 1.0
         norm = math.sqrt(sum(v * v for v in vec)) or 1.0
         return [v / norm for v in vec]
 

@@ -140,7 +140,8 @@ namespace 模板变量：`{actorId}`、`{sessionId}`、`{memoryStrategyId}`，�
 ## 本地开发
 
 ```bash
-docker compose up --build            # postgres + api(:8080) + worker，LLM_* / EMBEDDING_* 取自当前 shell
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" > .env   # 本地数据库密码，.env 不入库
+docker compose up --build            # postgres + api(127.0.0.1:8080) + worker，LLM_* / EMBEDDING_* 取自当前 shell
 export AGENTCORE_CN_MEMORY_ENDPOINT=http://localhost:8080
 python your_agent.py                 # 安装了 agentcore-cn 即自动路由
 ```

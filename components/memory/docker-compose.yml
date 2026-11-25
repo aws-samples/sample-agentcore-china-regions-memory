@@ -1,12 +1,13 @@
 # Local development: PostgreSQL + pgvector, the API and the extraction worker.
 # LLM / embedding endpoints are taken from your shell (LLM_BASE_URL, LLM_API_KEY, LLM_MODEL, EMBEDDING_*).
+# Set POSTGRES_PASSWORD in .env (not committed). Ports are published on 127.0.0.1 only; auth is disabled for local use.
 services:
   postgres:
     image: pgvector/pgvector:pg16
     environment:
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: agentcore_memory
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 2s
@@ -18,11 +19,11 @@ services:
       args:
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
     command: ["api"]
-    ports: ["8080:8080"]
+    ports: ["127.0.0.1:8080:8080"]
     depends_on:
       postgres: { condition: service_healthy }
     environment: &env
-      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/agentcore_memory
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/agentcore_memory
       AWS_REGION: ${AWS_REGION:-cn-north-1}
       MEMORY_ACCOUNT_ID: ${MEMORY_ACCOUNT_ID:-000000000000}
       MEMORY_AUTH_DISABLED: "true"

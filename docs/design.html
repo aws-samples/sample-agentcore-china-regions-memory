@@ -1759,7 +1759,7 @@ RETURNING *
 <tr>
 <td>本地开关</td>
 <td><code>MEMORY_AUTH_DISABLED=true</code> 会关闭认证</td>
-<td>只在 docker compose 中使用；CDK 不设置</td>
+<td>只在本地 docker compose 中使用（端口只映射到 127.0.0.1，数据库密码从 <code>.env</code> 读取）；CDK 不设置</td>
 </tr>
 <tr>
 <td>模型凭证</td>

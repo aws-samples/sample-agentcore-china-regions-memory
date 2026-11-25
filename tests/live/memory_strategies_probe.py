@@ -52,6 +52,8 @@ def identity_header() -> str:
 def call(method: str, path: str, body: dict | None = None) -> dict:
     req = urllib.request.Request(ENDPOINT + path, method=method, data=json.dumps(body or {}).encode(),
                                  headers={"Content-Type": "application/json", "X-AgentCore-CN-Identity": identity_header()})
+    if not req.full_url.startswith(("http://", "https://")):
+        raise ValueError(f"unsupported URL scheme: {req.full_url}")
     with urllib.request.urlopen(req, timeout=60) as resp:
         return json.loads(resp.read() or b"{}")
 

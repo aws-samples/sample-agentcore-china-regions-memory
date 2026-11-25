@@ -14,10 +14,10 @@ import json
 import re
 import threading
 import time
-import xml.etree.ElementTree as ET
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
+from defusedxml import ElementTree as ET  # STS response is parsed with entity expansion disabled
 
 from .config import Settings
 from .errors import AccessDeniedException

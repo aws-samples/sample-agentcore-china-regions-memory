@@ -29,6 +29,8 @@ charset-normalizer==3.5.2
     # via requests
 click==8.5.1
     # via uvicorn
+defusedxml==0.7.1
+    # via agentcore-cn-memory (components/memory/pyproject.toml)
 distro==1.9.0
     # via posthog
 fastapi==0.163.1

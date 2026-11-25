@@ -10,5 +10,8 @@ RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} -r requirements.lock
 COPY sdk /tmp/agentcore-cn
 RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} /tmp/agentcore-cn && rm -rf /tmp/agentcore-cn
 COPY examples/memory-cs-agent/ .
+# Run as an unprivileged user (port 8080 needs no root)
+RUN useradd --uid 10001 --no-create-home agent
+USER 10001
 EXPOSE 8080
 CMD ["opentelemetry-instrument", "python", "main.py"]

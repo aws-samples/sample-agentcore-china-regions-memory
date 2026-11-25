@@ -886,6 +886,9 @@ RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} -r requirements.lock
 COPY sdk /tmp/agentcore-cn
 RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} /tmp/agentcore-cn &amp;&amp; rm -rf /tmp/agentcore-cn
 COPY examples/memory-cs-agent/ .
+# Run as an unprivileged user (port 8080 needs no root)
+RUN useradd --uid 10001 --no-create-home agent
+USER 10001
 EXPOSE 8080
 CMD [&quot;opentelemetry-instrument&quot;, &quot;python&quot;, &quot;main.py&quot;]
 </code></pre></div>
@@ -1004,7 +1007,9 @@ docker push $REPO:&lt;tag&gt;
 <p><strong>命令</strong>（在 VPC 内：方式 A 在本机、端口转发保持运行；方式 B 在验收主机上）：</p>
 <div class="codeblock"><pre><code class="language-bash">cd &lt;repo&gt;/examples/memory-cs-agent
 python create_memory.py --region cn-northwest-1
-export MEMORY_ID=&lt;上一行打印的 memory id&gt;        # S6、S9 用
+# 同名 memory 已存在时，SDK 会先打印一行 &quot;Failed to create memory: ValidationException ... already exists&quot;，
+# 再返回已有的 id，属于正常现象
+export MEMORY_ID=&lt;最后一行打印的 memory id&gt;        # S6、S9 用
 </code></pre></div>
 <p><strong>说明</strong>：运行的就是上面 <a href="#code">代码</a> 里的 <code>create_memory.py</code>。进程启动时 <code>agentcore-cn</code> 自动加载，<code>MemoryClient</code> 发出的 CreateMemory 请求（控制面 <code>bedrock-agentcore-control</code>）在签名前被改写到 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code>，并带上身份头；服务验证调用方在允许列表内后，同步建好 memory 和 4 个策略。<code>--region</code> 必须传，它只决定客户端预签名用的 STS 区域；memory ARN 的区域和分区由服务端的 <code>AWS_REGION</code> 决定。<code>--expiry-days</code> 可选，默认 30（短期事件保留天数）。</p>
 <p><strong>预期结果</strong>：打印一行 <code>CsAgentMemory-&lt;10 位字母数字&gt;</code>。memory 返回时已是 <code>ACTIVE</code>（本服务控制面同步完成，不需要等待）。2026-11-13 实测：4 个策略，立即 <code>ACTIVE</code>。</p>
@@ -1334,7 +1339,7 @@ EOF
 </tr>
 </tbody>
 </table></div>
-<p>记录的措辞和条数取决于 chat 模型，不作为判定条件。worker 日志里每次模型调用有一行 <code>llm usage model=&lt;chat-model&gt; input_tokens=… output_tokens=…</code>（查法见 <a href="deploy.html#ops">部署手册 · 日志</a>）。</p>
+<p>reflection 洞察在 episode 之后单独生成，常常比 facts / summary 晚几分钟才出现；S6 刚跑完时 <code>/episodes/alice</code> 下可能只有 episode，过几分钟再列一次即可。记录的措辞和条数取决于 chat 模型，不作为判定条件。worker 日志里每次模型调用有一行 <code>llm usage model=&lt;chat-model&gt; input_tokens=… output_tokens=…</code>（查法见 <a href="deploy.html#ops">部署手册 · 日志</a>）。</p>
 <h3 id="s7">S7. 会话 2：新会话召回（检查 ③）</h3>
 <p><strong>目的</strong>：新 session 没有短期历史，验证 agent 靠长期记忆认出客户、按偏好回复并直接处理退款。</p>
 <p><strong>命令</strong>（本机；<code>&lt;runtime-id&gt;</code> 是 S3 的 Runtime ID）：</p>
