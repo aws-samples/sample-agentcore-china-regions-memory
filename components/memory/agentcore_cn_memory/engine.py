@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import logging
 import os
+import tempfile
 from datetime import date, timedelta
 from typing import Any
 
@@ -66,7 +67,7 @@ def mem0_config(settings: Settings) -> dict[str, Any]:
                 "hnsw": True,
             },
         },
-        "history_db_path": os.environ.get("MEM0_HISTORY_DB", "/tmp/mem0_history.db"),
+        "history_db_path": os.environ.get("MEM0_HISTORY_DB", os.path.join(tempfile.gettempdir(), "mem0_history.db")),
     }
 
 

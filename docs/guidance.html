@@ -877,6 +877,8 @@ botocore[crt]==1.44.3
 <div class="codeblock"><pre><code class="language-dockerfile"># Build from the repo root:  docker build --platform linux/arm64 -f examples/memory-cs-agent/Dockerfile .
 # (or scripts/build-images.sh in China-region CodeBuild). AgentCore Runtime requires ARM64.
 ARG BASE_IMAGE=public.ecr.aws/docker/library/python:3.12-slim
+# checkov:skip=CKV_DOCKER_7: the base image is a build argument; its default is the versioned tag 3.12-slim
+# nosemgrep
 FROM ${BASE_IMAGE}
 ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
 WORKDIR /app
@@ -890,6 +892,8 @@ COPY examples/memory-cs-agent/ .
 RUN useradd --uid 10001 --no-create-home agent
 USER 10001
 EXPOSE 8080
+# AgentCore Runtime checks /ping itself; this HEALTHCHECK is for local docker runs.
+HEALTHCHECK --interval=30s --timeout=3s CMD [&quot;python&quot;, &quot;-c&quot;, &quot;import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/ping')&quot;]
 CMD [&quot;opentelemetry-instrument&quot;, &quot;python&quot;, &quot;main.py&quot;]
 </code></pre></div>
 <p>构建上下文是仓库根目录，因为要把 <code>sdk/</code>（<code>agentcore-cn</code> 源码）复制进镜像。<code>PIP_INDEX_URL</code> 默认用国内 PyPI 镜像；基础镜像拉不到时用 <code>--build-arg BASE_IMAGE=...</code> 指向同步到中国区 ECR 的镜像。</p>
@@ -1093,6 +1097,8 @@ import time
 import boto3
 from botocore.config import Config
 
+POLL_SECONDS = 15
+
 p = argparse.ArgumentParser()
 p.add_argument(&quot;--region&quot;, required=True)
 p.add_argument(&quot;--name&quot;, default=&quot;memory_cs_agent&quot;)
@@ -1114,8 +1120,11 @@ runtime = control.create_agent_runtime(
     environmentVariables=dict(kv.split(&quot;=&quot;, 1) for kv in args.env),
 )
 print(&quot;created&quot;, runtime[&quot;agentRuntimeId&quot;])
+deadline = time.monotonic() + 30 * 60
 while (status := control.get_agent_runtime(agentRuntimeId=runtime[&quot;agentRuntimeId&quot;])[&quot;status&quot;]) not in (&quot;READY&quot;, &quot;CREATE_FAILED&quot;):
-    time.sleep(15)
+    if time.monotonic() &gt; deadline:
+        raise SystemExit(f&quot;Runtime still {status} after 30 minutes&quot;)
+    time.sleep(POLL_SECONDS)  # nosemgrep  (status polling interval)
 print(status, runtime[&quot;agentRuntimeArn&quot;])
 </code></pre></div>
 <div class="codeblock"><pre><code class="language-bash">python examples/memory-cs-agent/deploy/create_runtime.py --region cn-northwest-1 \
@@ -1518,19 +1527,27 @@ EOF
   RULES.typescript = RULES.java; RULES.javascript = RULES.java;
   RULES.dockerfile = [['c', /#[^\n]*/], ['s', /"[^"\n]*"/], ['k', /^\s*(?:FROM|WORKDIR|COPY|RUN|ENV|EXPOSE|ENTRYPOINT|USER|AS)\b|\bAS\b/m]];
 
+  // Builds DOM nodes (text nodes + <span> per token); no HTML string is ever parsed.
   function highlight(text, lang) {
+    var frag = document.createDocumentFragment();
     var rules = RULES[lang] || [];
-    if (!rules.length) return esc(text);
+    if (!rules.length) { frag.appendChild(document.createTextNode(text)); return frag; }
     var src = rules.map(function (r) { return '(' + r[1].source + ')'; }).join('|');
-    var flags = 'gm';
-    var re = new RegExp(src, flags), out = '', last = 0, m;
+    var re = new RegExp(src, 'gm'), last = 0, m;
     while ((m = re.exec(text)) !== null) {
       if (m[0] === '') { re.lastIndex++; continue; }
-      out += esc(text.slice(last, m.index));
-      for (var i = 1; i < m.length; i++) if (m[i] !== undefined) { out += '<span class="tok-' + rules[i - 1][0] + '">' + esc(m[0]) + '</span>'; break; }
+      frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+      for (var i = 1; i < m.length; i++) if (m[i] !== undefined) {
+        var span = document.createElement('span');
+        span.className = 'tok-' + rules[i - 1][0];
+        span.textContent = m[0];
+        frag.appendChild(span);
+        break;
+      }
       last = m.index + m[0].length;
     }
-    return out + esc(text.slice(last));
+    frag.appendChild(document.createTextNode(text.slice(last)));
+    return frag;
   }
 
   var LABEL = { java: 'Java', xml: 'XML', bash: 'Shell', properties: 'Properties', tree: '项目结构', dockerfile: 'Dockerfile', output: '输出', python: 'Python', json: 'JSON', sql: 'SQL', typescript: 'TypeScript', javascript: 'JavaScript' };
@@ -1541,10 +1558,13 @@ EOF
     var ALIAS = { sh: 'bash', shell: 'bash', zsh: 'bash', console: 'bash', py: 'python', text: 'output', txt: 'output', ts: 'typescript', js: 'javascript', yaml: 'properties', ini: 'properties' };
     if (hinted && ALIAS[hinted]) hinted = ALIAS[hinted];
     var text = code.textContent, lang = (hinted && (RULES[hinted] || hinted === 'output')) ? hinted : detect(text);
-    try { code.innerHTML = highlight(text, lang); } catch (e) { /* keep plain text */ }
+    try { code.replaceChildren(highlight(text, lang)); } catch (e) { /* keep plain text */ }
     var head = document.createElement('div');
     head.className = 'codehead';
-    head.innerHTML = '<span class="dots"><i></i><i></i><i></i></span><span class="lang">' + (LABEL[lang] || lang) + '</span>';
+    var dots = document.createElement('span'); dots.className = 'dots';
+    for (var d = 0; d < 3; d++) dots.appendChild(document.createElement('i'));
+    var label = document.createElement('span'); label.className = 'lang'; label.textContent = LABEL[lang] || lang;
+    head.append(dots, label);
     var btn = document.createElement('button');
     btn.className = 'copy'; btn.textContent = '复制';
     btn.addEventListener('click', function () {

@@ -22,7 +22,7 @@ while (status := client.get_memory_status(mid)) != "ACTIVE":
     print(f"  status={status} ({time.time() - start:.0f}s)")
     if status == "FAILED":
         raise SystemExit("memory creation failed")
-    time.sleep(10)
+    time.sleep(10)  # nosemgrep  (status polling interval)
 
 STATE.write_text(json.dumps({"memoryId": mid}))
 print(f"memory {mid} ACTIVE after {time.time() - start:.0f}s (profile={PROFILE}, region={REGION})")

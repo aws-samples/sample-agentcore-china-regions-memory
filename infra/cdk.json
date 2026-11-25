@@ -23,7 +23,6 @@
     "baseImagePython": "",
     "baseImageLambdaPython": "",
     "pipIndexUrl": "https://mirrors.aliyun.com/pypi/simple/",
-    "modelSecretName": "agentcore-cn/model",
     "llmProvider": "openai",
     "llmBaseUrl": "",
     "llmModel": "",

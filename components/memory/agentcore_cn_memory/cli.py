@@ -47,7 +47,7 @@ def main(argv: list[str] | None = None) -> None:
         from .service import MemoryService
 
         app = create_app(MemoryService(db, records, settings), Authenticator(settings))
-        uvicorn.run(app, host="0.0.0.0", port=settings.port, log_level="info")
+        uvicorn.run(app, host=settings.host, port=settings.port, log_level="info")
     else:
         from .llm import build_chat
         from .worker import ExtractionWorker

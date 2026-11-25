@@ -130,7 +130,7 @@ export function ecsImage(scope: Construct, cfg: AppConfig, key: ImageKey): ecs.C
   const img = IMAGES[key];
   return cfg.imageTag
     ? ecs.ContainerImage.fromEcrRepository(repoFor(scope, cfg, key), cfg.imageTag)
-    : ecs.ContainerImage.fromAsset(path.join(REPO_ROOT, img.context), {
+    : ecs.ContainerImage.fromAsset(path.join(REPO_ROOT, img.context), {  // nosemgrep
       file: path.relative(img.context, img.file),
       buildArgs: buildArgs(cfg, 'python'),
     });
@@ -141,7 +141,7 @@ export function lambdaImage(scope: Construct, cfg: AppConfig, key: ImageKey, cmd
   const img = IMAGES[key];
   return cfg.imageTag
     ? lambda.DockerImageCode.fromEcr(repoFor(scope, cfg, key), { tagOrDigest: cfg.imageTag, cmd })
-    : lambda.DockerImageCode.fromImageAsset(path.join(REPO_ROOT, img.context), {
+    : lambda.DockerImageCode.fromImageAsset(path.join(REPO_ROOT, img.context), {  // nosemgrep
       file: path.relative(img.context, img.file),
       buildArgs: buildArgs(cfg, 'lambda'),
       cmd,

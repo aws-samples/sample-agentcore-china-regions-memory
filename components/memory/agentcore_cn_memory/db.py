@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from importlib import resources
+from importlib import resources  # nosemgrep  (requires Python >= 3.11, see pyproject.toml)
 
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool

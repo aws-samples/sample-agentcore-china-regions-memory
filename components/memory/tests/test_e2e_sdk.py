@@ -348,3 +348,22 @@ def test_ingest_data_validation(agentcore_env, memory):
                  {"actorId": "a", "contentTimestamp": 1}):
         with pytest.raises(ValidationException):
             svc.ingest_data(memory["id"], body)
+
+
+def test_list_events_metadata_filter_and_extraction_job_filters(memory, agentcore_env):
+    """Covers the composed WHERE clauses: event metadata filters and the extraction-job column filters."""
+    data = boto3.client("bedrock-agentcore", region_name="cn-north-1")
+    mid, now = memory["id"], datetime.now(timezone.utc)
+    for i, tier in enumerate(["gold", "silver"]):
+        data.create_event(memoryId=mid, actorId="meta", sessionId="s-meta", eventTimestamp=now + timedelta(seconds=i),
+                          payload=[{"conversational": {"role": "USER", "content": {"text": f"tier {tier}"}}}],
+                          metadata={"tier": {"stringValue": tier}})
+    def ids(filters):
+        return [e["metadata"]["tier"]["stringValue"] for e in data.list_events(
+            memoryId=mid, actorId="meta", sessionId="s-meta", filter={"eventMetadata": filters})["events"]]
+    gold = {"left": {"metadataKey": "tier"}, "operator": "EQUALS_TO", "right": {"metadataValue": {"stringValue": "gold"}}}
+    assert ids([gold]) == ["gold"]
+    assert sorted(ids([{"left": {"metadataKey": "tier"}, "operator": "EXISTS"}])) == ["gold", "silver"]
+    assert ids([{"left": {"metadataKey": "tier"}, "operator": "NOT_EXISTS"}]) == []
+    jobs = data.list_memory_extraction_jobs(memoryId=mid, filter={"actorId": "meta", "sessionId": "s-meta"})
+    assert jobs["jobs"] == []   # only FAILED jobs are listed

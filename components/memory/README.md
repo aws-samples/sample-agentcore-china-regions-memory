@@ -126,6 +126,7 @@ namespace 模板变量：`{actorId}`、`{sessionId}`、`{memoryStrategyId}`，�
 | `EXTRACTION_DELAY_SECONDS` / `WORKER_POLL_SECONDS` / `WORKER_MAX_ATTEMPTS` | `5` / `2` / `3` | worker 调优 |
 | `HOUSEKEEPING_SECONDS` / `EXPIRY_BATCH_SIZE` | `600` / `1000` | 过期事件清理间隔与每批删除行数 |
 | `PORT` | `8080` | api 端口 |
+| `HOST` | `127.0.0.1` | api 监听地址；容器镜像里设为 `0.0.0.0`，由内网 ALB 和安全组控制访问 |
 
 密钥（`LLM_API_KEY`、数据库密码）放 Secrets Manager，由 ECS 注入。
 

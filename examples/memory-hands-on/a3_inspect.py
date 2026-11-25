@@ -69,7 +69,7 @@ def wait(args) -> None:
     start = time.time()
     while not (rows := list_records(args.actor)):
         print(f"  no long-term records yet ({time.time() - start:.0f}s)")
-        time.sleep(15)
+        time.sleep(15)  # nosemgrep  (polling for asynchronous extraction)
     print(f"{len(rows)} record(s) after {time.time() - start:.0f}s of polling:")
     for ns, r in rows:
         print(f"  {ns}: {r['content']['text']}")

@@ -36,7 +36,7 @@ def call(method: str, path: str, body: dict | None = None) -> dict:
                                  headers={"Content-Type": "application/json", "X-AgentCore-CN-Identity": identity_header()})
     if not req.full_url.startswith(("http://", "https://")):
         raise ValueError(f"unsupported URL scheme: {req.full_url}")
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with urllib.request.urlopen(req, timeout=30) as resp:  # nosec B310  (scheme checked above)
         return json.loads(resp.read() or b"{}")
 
 

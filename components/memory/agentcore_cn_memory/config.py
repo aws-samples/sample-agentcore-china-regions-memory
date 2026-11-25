@@ -37,6 +37,8 @@ class Settings:
     database_url: str = field(default_factory=_database_url)
     region: str = field(default_factory=lambda: _env("AWS_REGION", "cn-north-1"))
     account_id: str = field(default_factory=lambda: _env("MEMORY_ACCOUNT_ID", "000000000000"))
+    # Loopback by default; the container image sets HOST=0.0.0.0 so the internal ALB can reach the task.
+    host: str = field(default_factory=lambda: _env("HOST", "127.0.0.1"))
     port: int = field(default_factory=lambda: int(_env("PORT", "8080")))
 
     auth_disabled: bool = field(default_factory=lambda: _bool("MEMORY_AUTH_DISABLED"))

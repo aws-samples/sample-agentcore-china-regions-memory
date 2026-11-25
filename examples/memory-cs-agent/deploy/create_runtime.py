@@ -16,6 +16,8 @@ import time
 import boto3
 from botocore.config import Config
 
+POLL_SECONDS = 15
+
 p = argparse.ArgumentParser()
 p.add_argument("--region", required=True)
 p.add_argument("--name", default="memory_cs_agent")
@@ -37,6 +39,9 @@ runtime = control.create_agent_runtime(
     environmentVariables=dict(kv.split("=", 1) for kv in args.env),
 )
 print("created", runtime["agentRuntimeId"])
+deadline = time.monotonic() + 30 * 60
 while (status := control.get_agent_runtime(agentRuntimeId=runtime["agentRuntimeId"])["status"]) not in ("READY", "CREATE_FAILED"):
-    time.sleep(15)
+    if time.monotonic() > deadline:
+        raise SystemExit(f"Runtime still {status} after 30 minutes")
+    time.sleep(POLL_SECONDS)  # nosemgrep  (status polling interval)
 print(status, runtime["agentRuntimeArn"])

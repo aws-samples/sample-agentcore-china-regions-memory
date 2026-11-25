@@ -7,6 +7,7 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
+from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from . import strategies as strat
@@ -19,6 +20,9 @@ from .serde import decode_token, encode_token, from_epoch, new_event_id, now, pa
 _MEMORY_NAME = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]{0,47}$")
 _PAYLOAD_TYPES = ("conversational", "blob", "json")
 
+
+_SELECT_MEMORY = "SELECT * FROM memories WHERE memory_id = %s"
+_SELECT_MEMORY_FOR_UPDATE = "SELECT * FROM memories WHERE memory_id = %s FOR UPDATE"
 
 class MemoryService:
     def __init__(self, db: Database, records: RecordStore, settings: Settings):
@@ -123,13 +127,13 @@ class MemoryService:
         return out
 
     def _load_memory(self, memory_id: str, cur=None, lock: bool = False) -> dict[str, Any]:
-        sql = "SELECT * FROM memories WHERE memory_id = %s" + (" FOR UPDATE" if lock else "")
+        query = _SELECT_MEMORY_FOR_UPDATE if lock else _SELECT_MEMORY
         if cur is None:
             with self.db.tx() as c:
-                c.execute(sql, (memory_id,))
+                c.execute(query, (memory_id,))
                 row = c.fetchone()
         else:
-            cur.execute(sql, (memory_id,))
+            cur.execute(query, (memory_id,))
             row = cur.fetchone()
         if row is None:
             raise ResourceNotFoundException(f"Memory {memory_id} not found")
@@ -288,17 +292,20 @@ class MemoryService:
 
         with self.db.tx() as cur:
             memory = self._load_memory(memory_id, cur)
-            where += " AND event_ts > now() - make_interval(days => %s)"
+            where.append(sql.SQL("event_ts > now() - make_interval(days => %s)"))
             params.append(memory["event_expiry_days"])
             if filt.get("branch"):
                 allowed = self._branch_events(cur, memory_id, actor_id, session_id, filt["branch"])
-                where += " AND event_id = ANY(%s)"
+                where.append(sql.SQL("event_id = ANY(%s)"))
                 params.append(list(allowed))
             cursor = decode_token(body.get("nextToken"))
             if cursor:
-                where += " AND (event_ts, event_id) < (%s, %s)"
+                where.append(sql.SQL("(event_ts, event_id) < (%s, %s)"))
                 params += [from_epoch(cursor[0], "nextToken"), cursor[1]]
-            cur.execute(f"SELECT * FROM events WHERE {where} ORDER BY event_ts DESC, event_id DESC LIMIT %s", (*params, size + 1))
+            query = sql.SQL("SELECT * FROM events WHERE {} ORDER BY event_ts DESC, event_id DESC LIMIT %s").format(
+                sql.SQL(" AND ").join(where))
+            # psycopg.sql composition of fixed fragments; every request value is a bound parameter
+            cur.execute(query, (*params, size + 1))  # nosemgrep
             rows = cur.fetchall()
 
         out: dict[str, Any] = {"events": [self._event_view(r, include_payloads) for r in rows[:size]]}
@@ -368,8 +375,8 @@ class MemoryService:
         return out
 
     @staticmethod
-    def _session_scope(memory_id: str, actor_id: str, session_id: str) -> tuple[str, list[Any]]:
-        return "memory_id = %s AND actor_id = %s AND session_id = %s", [memory_id, actor_id, session_id]
+    def _session_scope(memory_id: str, actor_id: str, session_id: str) -> tuple[list[sql.Composable], list[Any]]:
+        return [sql.SQL("memory_id = %s AND actor_id = %s AND session_id = %s")], [memory_id, actor_id, session_id]
 
     @staticmethod
     def _event_view(row: dict[str, Any], include_payloads: bool = True) -> dict[str, Any]:
@@ -471,13 +478,17 @@ class MemoryService:
         size = page_size(body.get("maxResults"), default=20)
         offset = decode_token(body.get("nextToken")) or 0
         filt = body.get("filter") or {}
-        where, params = "memory_id = %s AND status = 'FAILED'", [memory_id]
+        where: list[sql.Composable] = [sql.SQL("memory_id = %s AND status = 'FAILED'")]
+        params: list[Any] = [memory_id]
         for key, column in (("strategyId", "strategy_id"), ("sessionId", "session_id"), ("actorId", "actor_id")):
             if filt.get(key):
-                where += f" AND {column} = %s"
+                where.append(sql.SQL("{} = %s").format(sql.Identifier(column)))
                 params.append(filt[key])
         with self.db.tx() as cur:
-            cur.execute(f"SELECT * FROM extraction_jobs WHERE {where} ORDER BY created_at OFFSET %s LIMIT %s", (*params, offset, size + 1))
+            query = sql.SQL("SELECT * FROM extraction_jobs WHERE {} ORDER BY created_at OFFSET %s LIMIT %s").format(
+                sql.SQL(" AND ").join(where))
+            # psycopg.sql composition of fixed fragments and identifiers; every request value is a bound parameter
+            cur.execute(query, (*params, offset, size + 1))  # nosemgrep
             rows = cur.fetchall()
         jobs = [
             {
@@ -519,21 +530,22 @@ def _failure(record_id: str, exc: Exception, request_identifier: str | None = No
     return out
 
 
-def _event_metadata_sql(filters: list[dict[str, Any]] | None) -> tuple[str, list[Any]]:
-    sql, params = "", []
+def _event_metadata_sql(filters: list[dict[str, Any]] | None) -> tuple[list[sql.Composable], list[Any]]:
+    conditions: list[sql.Composable] = []
+    params: list[Any] = []
     for f in filters or []:
         key = f["left"]["metadataKey"]
         op = f["operator"]
         if op == "EXISTS":
-            sql += " AND metadata ? %s"
+            conditions.append(sql.SQL("metadata ? %s"))
             params.append(key)
         elif op == "NOT_EXISTS":
-            sql += " AND NOT (metadata ? %s)"
+            conditions.append(sql.SQL("NOT (metadata ? %s)"))
             params.append(key)
         elif op == "EQUALS_TO":
             value = ((f.get("right") or {}).get("metadataValue") or {}).get("stringValue")
-            sql += " AND metadata -> %s ->> 'stringValue' = %s"
+            conditions.append(sql.SQL("metadata -> %s ->> 'stringValue' = %s"))
             params += [key, value]
         else:
             raise ValidationException(f"Unsupported event metadata operator: {op}")
-    return sql, params
+    return conditions, params
