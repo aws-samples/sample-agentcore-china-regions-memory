@@ -60,6 +60,27 @@ AgentCore in the China Regions offers Runtime, Gateway, Identity, Code Interpret
 
 mem0 is pinned to `mem0ai==2.2.1` with telemetry disabled. See [design · dependencies and upgrades](docs/design.html#deps) for upgrading mem0, and [the design document](docs/design.html#overview) for the full design and a comparison with common approaches.
 
+## Compatibility
+
+The service implements the Amazon Bedrock AgentCore Memory API at the wire level (same paths, fields, status codes, error types and ID formats), so the official SDKs call it unchanged.
+
+| Area | Supported |
+|---|---|
+| Control plane (5) | CreateMemory, GetMemory, UpdateMemory, DeleteMemory, ListMemories |
+| Data plane (16) | CreateEvent, GetEvent, ListEvents, DeleteEvent, ListSessions, ListActors, RetrieveMemoryRecords, ListMemoryRecords, GetMemoryRecord, DeleteMemoryRecord, BatchCreateMemoryRecords, BatchUpdateMemoryRecords, BatchDeleteMemoryRecords, StartMemoryExtractionJob, ListMemoryExtractionJobs, IngestData |
+| Strategies | semantic, userPreference, summary, episodic (with reflection), custom overrides; self-managed strategies are stored but not executed |
+
+Known differences from the native service:
+
+- Tagging APIs (TagResource, UntagResource, ListTagsForResource) are not implemented; `tags` on CreateMemory are stored only.
+- IAM policies are not evaluated: callers are identified by their IAM role (presigned STS GetCallerIdentity) and admitted by an allow list of role ARNs; an admitted caller can access every memory. Cross-account access is not supported.
+- Long-term records are produced by the model and prompts you configure (OpenAI-compatible endpoint), so their wording and number differ from the native service. mem0 only adds records, so near-duplicates can appear; reflection insights arrive minutes after the other records.
+- `encryptionKeyArn` and `streamDeliveryResources` are stored but not used (Aurora uses an AWS managed key; no stream delivery).
+- DeleteMemory deletes events with the memory; long-term records are deleted best-effort.
+- ListMemoryRecords uses offset pagination (stable order up to `MEMORY_LIST_SCAN_LIMIT` records per scope).
+
+Details: [design · limitations](docs/design.html#gap).
+
 ## Documentation
 
 The guides are single-file HTML pages under `docs/` that you can read offline. They are written in Chinese.

@@ -16,3 +16,9 @@ def test_presigned_sts_url_is_not_logged(caplog, monkeypatch):
     with caplog.at_level(logging.INFO):
         auth.http.get(url)
     assert "secret-signature" not in caplog.text
+
+
+def test_http_client_loggers_are_quiet():
+    configure_logging()
+    for name in ("httpx", "httpcore", "httpx2"):
+        assert logging.getLogger(name).getEffectiveLevel() >= logging.WARNING

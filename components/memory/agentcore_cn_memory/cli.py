@@ -21,7 +21,7 @@ def configure_logging() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     # httpx logs every request URL at INFO. The caller-identity check fetches the caller's presigned STS URL, which is a
     # short-lived bearer credential, so it must never reach the logs.
-    for name in ("httpx", "httpcore"):
+    for name in ("httpx", "httpcore", "httpx2"):  # httpx2: HTTP client used by newer openai releases
         logging.getLogger(name).setLevel(logging.WARNING)
 
 

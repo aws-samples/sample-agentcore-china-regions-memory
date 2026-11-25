@@ -37,7 +37,8 @@ IDS=("$(start "$COMPONENT_PROJECT" "$PY" "${BASE_IMAGE_PYTHON:-}")"
 
 for id in "${IDS[@]}"; do
   while :; do
-    status="$(aws codebuild batch-get-builds --ids "$id" --query 'builds[0].buildStatus' --output text)"
+    # A transient connection error must not end the wait while the build keeps running in CodeBuild.
+    status="$(aws codebuild batch-get-builds --ids "$id" --query 'builds[0].buildStatus' --output text 2>/dev/null || echo IN_PROGRESS)"
     [ "$status" != "IN_PROGRESS" ] && break
     sleep 20
   done

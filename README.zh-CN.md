@@ -60,6 +60,27 @@
 
 mem0 的版本锁定为 `mem0ai==2.2.1`，遥测已关闭。升级 mem0 的步骤见 [设计说明 · 依赖与升级](docs/design.html#deps)；详细的设计和与常见方案的对比见 [设计说明](docs/design.html#overview)。
 
+## 兼容性
+
+服务在线协议层面实现了 Amazon Bedrock AgentCore Memory API（路径、字段、状态码、错误类型、ID 格式一致），官方 SDK 不用改就能调用。
+
+| 方面 | 支持情况 |
+|---|---|
+| 控制面（5） | CreateMemory、GetMemory、UpdateMemory、DeleteMemory、ListMemories |
+| 数据面（16） | CreateEvent、GetEvent、ListEvents、DeleteEvent、ListSessions、ListActors、RetrieveMemoryRecords、ListMemoryRecords、GetMemoryRecord、DeleteMemoryRecord、BatchCreateMemoryRecords、BatchUpdateMemoryRecords、BatchDeleteMemoryRecords、StartMemoryExtractionJob、ListMemoryExtractionJobs、IngestData |
+| 策略 | semantic、userPreference、summary、episodic（含 reflection）、custom override；self-managed 策略只保存配置、不执行 |
+
+与原生服务的已知差异：
+
+- 不提供 tag API（TagResource、UntagResource、ListTagsForResource）；CreateMemory 的 `tags` 只保存。
+- 不评估 IAM 策略：用调用方的 IAM 角色（预签名 STS GetCallerIdentity）识别身份，按角色 ARN 允许列表放行；被放行的调用方可以访问所有 memory。不支持跨账号访问。
+- 长期记录由你配置的模型和 prompt 生成（OpenAI 兼容端点），措辞和条数与原生不同；mem0 只做新增，可能出现近似重复；reflection 洞察比其他记录晚几分钟出现。
+- `encryptionKeyArn`、`streamDeliveryResources` 只保存、不生效（Aurora 使用 AWS 托管密钥；不做流式投递）。
+- DeleteMemory 会随 memory 删除事件；长期记录尽力删除。
+- ListMemoryRecords 使用偏移分页（每个范围最多 `MEMORY_LIST_SCAN_LIMIT` 条内顺序稳定）。
+
+详见 [设计说明 · 限制与注意事项](docs/design.html#gap)。
+
 ## 文档
 
 打开 `docs/` 下的 HTML（单文件，离线可读）：
