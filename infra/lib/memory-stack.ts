@@ -1,9 +1,11 @@
-import { CfnOutput, Duration, Stack, StackProps } from 'aws-cdk-lib';
+import { Annotations, CfnOutput, Duration, RemovalPolicy, Stack, StackProps } from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as elbv2 from 'aws-cdk-lib/aws-elasticloadbalancingv2';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as logs from 'aws-cdk-lib/aws-logs';
+import * as s3 from 'aws-cdk-lib/aws-s3';
+import { NagSuppressions } from 'cdk-nag';
 import { Construct } from 'constructs';
 import { AppConfig, ecsImage, modelEnv, modelSecrets } from './config';
 import { FoundationStack } from './foundation-stack';
@@ -71,6 +73,12 @@ export class MemoryStack extends Stack {
           logGroup: new logs.LogGroup(this, `${name}Logs`, { retention: logs.RetentionDays.ONE_MONTH }),
         }),
       });
+      NagSuppressions.addResourceSuppressions(def, [
+        { id: 'AwsSolutions-ECS2', reason: 'Only non-secret settings (model names, ports, database host) are plain environment '
+          + 'variables; the database password and model API keys are injected from Secrets Manager (secrets).' },
+        { id: 'AwsSolutions-IAM5', reason: 'The execution role needs ecr:GetAuthorizationToken, which does not support '
+          + 'resource-level permissions; image pull, log and secret access are scoped by CDK grants.' },
+      ], true);
       return def;
     };
 
@@ -102,8 +110,31 @@ export class MemoryStack extends Stack {
       securityGroup: albSg,
       vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
     });
+    // ALB access logs (cdk_nag AwsSolutions-ELB2). ALB log delivery requires SSE-S3 on the bucket.
+    const albLogs = new s3.Bucket(this, 'AlbLogs', {
+      enforceSSL: true,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      lifecycleRules: [{ expiration: Duration.days(90) }],
+      // Always retained: the ALB delivers logs up to ~5 minutes late, so emptying the bucket on stack deletion races
+      // with late deliveries and the delete fails. Remove it by hand after the stack (docs/deploy.html#cleanup).
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    NagSuppressions.addResourceSuppressions(albLogs, [
+      { id: 'AwsSolutions-S1', reason: 'This bucket only receives ALB access logs; logging it again would add a second log bucket with no new information.' },
+    ]);
+    alb.logAccessLogs(albLogs, 'memory-alb');
+    NagSuppressions.addResourceSuppressions(albSg, [
+      { id: 'AwsSolutions-EC23', reason: 'Ingress is limited to the VPC CIDR (resolved at deploy time), not 0.0.0.0/0.' },
+    ]);
     // open: false keeps CDK from adding a 0.0.0.0/0 ingress rule; only the VPC CIDR rule above applies.
-    alb.addListener('Http', { port: 80, open: false }).addTargets('Api', {
+    // NON-PRODUCTION DEFAULT: plain HTTP inside the VPC. Memory content and the presigned STS identity header are not
+    // encrypted in transit. For production, add an HTTPS (443) listener with a certificate imported into ACM or issued
+    // by AWS Private CA, remove this listener, and use the https endpoint (see docs/guidance.html).
+    const listener = alb.addListener('Http', { port: 80, open: false });
+    Annotations.of(listener).addWarningV2('agentcore-cn:alb-http',
+      'Memory ALB listens on plain HTTP inside the VPC (non-production default). Add an HTTPS listener for production.');
+    listener.addTargets('Api', {
       port: 8080,
       protocol: elbv2.ApplicationProtocol.HTTP,
       targets: [api],
@@ -131,6 +162,9 @@ export class MemoryStack extends Stack {
         assumedBy: new iam.ServicePrincipal('ec2.amazonaws.com'),
         managedPolicies: [iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonSSMManagedInstanceCore')],
       });
+      NagSuppressions.addResourceSuppressions(role, [
+        { id: 'AwsSolutions-IAM4', reason: 'AmazonSSMManagedInstanceCore is the AWS-maintained minimum for Session Manager access.' },
+      ]);
       foundation.modelSecret.grantRead(role);   // acceptance agent's model credentials (same secret as the service)
       const host = new ec2.Instance(this, 'AcceptanceHost', {
         vpc: foundation.vpc,
@@ -142,6 +176,10 @@ export class MemoryStack extends Stack {
         requireImdsv2: true,
         blockDevices: [{ deviceName: '/dev/xvda', volume: ec2.BlockDeviceVolume.ebs(20, { encrypted: true }) }],
       });
+      NagSuppressions.addResourceSuppressions(host, [
+        { id: 'AwsSolutions-EC28', reason: 'Optional, short-lived acceptance host (-c memoryAcceptanceHost=false removes it); basic monitoring is enough.' },
+        { id: 'AwsSolutions-EC29', reason: 'Optional, short-lived acceptance host that is meant to be removed after acceptance; termination protection would block that.' },
+      ]);
       new CfnOutput(this, 'AcceptanceHostId', {
         value: host.instanceId,
         description: 'aws ssm start-session --target <id>; see docs/deploy.html',

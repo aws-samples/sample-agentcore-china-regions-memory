@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools==80.9.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -23,7 +23,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest", "pgserver", "bedrock-agentcore"]  # plus ../../sdk (agentcore-cn), installed from source
+test = ["pytest==9.2.0", "pgserver==0.1.4", "bedrock-agentcore==1.26.1"]  # plus ../../sdk (agentcore-cn), installed from source
 
 [project.scripts]
 agentcore-cn-memory = "agentcore_cn_memory.cli:main"

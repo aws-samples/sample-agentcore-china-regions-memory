@@ -302,10 +302,10 @@ class MemoryService:
             if cursor:
                 where.append(sql.SQL("(event_ts, event_id) < (%s, %s)"))
                 params += [from_epoch(cursor[0], "nextToken"), cursor[1]]
-            query = sql.SQL("SELECT * FROM events WHERE {} ORDER BY event_ts DESC, event_id DESC LIMIT %s").format(
-                sql.SQL(" AND ").join(where))
             # psycopg.sql composition of fixed fragments; every request value is a bound parameter
-            cur.execute(query, (*params, size + 1))  # nosemgrep
+            query = sql.Composed([sql.SQL("SELECT * FROM events WHERE "), sql.SQL(" AND ").join(where),
+                                  sql.SQL(" ORDER BY event_ts DESC, event_id DESC LIMIT %s")])
+            cur.execute(query, (*params, size + 1))
             rows = cur.fetchall()
 
         out: dict[str, Any] = {"events": [self._event_view(r, include_payloads) for r in rows[:size]]}
@@ -482,13 +482,13 @@ class MemoryService:
         params: list[Any] = [memory_id]
         for key, column in (("strategyId", "strategy_id"), ("sessionId", "session_id"), ("actorId", "actor_id")):
             if filt.get(key):
-                where.append(sql.SQL("{} = %s").format(sql.Identifier(column)))
+                where.append(sql.Identifier(column) + sql.SQL(" = %s"))
                 params.append(filt[key])
         with self.db.tx() as cur:
-            query = sql.SQL("SELECT * FROM extraction_jobs WHERE {} ORDER BY created_at OFFSET %s LIMIT %s").format(
-                sql.SQL(" AND ").join(where))
             # psycopg.sql composition of fixed fragments and identifiers; every request value is a bound parameter
-            cur.execute(query, (*params, offset, size + 1))  # nosemgrep
+            query = sql.Composed([sql.SQL("SELECT * FROM extraction_jobs WHERE "), sql.SQL(" AND ").join(where),
+                                  sql.SQL(" ORDER BY created_at OFFSET %s LIMIT %s")])
+            cur.execute(query, (*params, offset, size + 1))
             rows = cur.fetchall()
         jobs = [
             {

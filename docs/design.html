@@ -234,8 +234,9 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <a class="sub" href="#cdk-context与-memory-相关infralibconfigts">8.3 CDK context（与 Memory 相关，infra/lib/config.ts）</a>
 <a class="chap" href="#security"><i>9</i>安全</a>
 <a class="sub" href="#认证模型">9.1 认证模型</a>
-<a class="sub" href="#已知风险">9.2 已知风险</a>
-<a class="sub" href="#actorid-必须来自已验证的身份">9.3 actorId 必须来自已验证的身份</a>
+<a class="sub" href="#基础设施检查cdk_nag">9.2 基础设施检查（cdk_nag）</a>
+<a class="sub" href="#已知风险">9.3 已知风险</a>
+<a class="sub" href="#actorid-必须来自已验证的身份">9.4 actorId 必须来自已验证的身份</a>
 <a class="chap" href="#migration"><i>10</i>迁移路径</a>
 <a class="sub" href="#global-中国区">10.1 global → 中国区</a>
 <a class="sub" href="#中国区原生-memory-上线后迁回原生">10.2 中国区原生 Memory 上线后：迁回原生</a>
@@ -504,7 +505,7 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <tr>
 <td>VPC</td>
 <td><code>agentcore-cn-foundation</code></td>
-<td>2 AZ，<code>natGateways=1</code>；或 <code>-c vpcId</code> 复用（需要带 NAT 的私有子网）</td>
+<td>2 AZ，<code>natGateways=1</code>，VPC flow log 写入 CloudWatch Logs；或 <code>-c vpcId</code> 复用（需要带 NAT 的私有子网）</td>
 <td>Runtime、ALB、Fargate、Aurora 都放在私有子网</td>
 </tr>
 <tr>
@@ -516,7 +517,7 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <tr>
 <td>Aurora PostgreSQL 17.7</td>
 <td>同上</td>
-<td>Serverless v2 0.5–8 ACU；writer + reader（testMode 下没有 reader）；存储加密；备份 7 天；删除保护（testMode 关闭）；删栈时保留快照</td>
+<td>Serverless v2 0.5–8 ACU；writer + reader（testMode 下没有 reader）；存储加密；启用 IAM 数据库认证（服务本身用生成的 secret 登录）；备份 7 天；删除保护（testMode 关闭）；删栈时保留快照</td>
 <td>事件、任务队列、mem0 向量表</td>
 </tr>
 <tr>
@@ -534,7 +535,7 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <tr>
 <td>内网 ALB</td>
 <td>同上</td>
-<td><code>internetFacing: false</code>，监听 HTTP 80，<code>/ping</code> 每 15 秒做一次健康检查，安全组只放行 VPC CIDR</td>
+<td><code>internetFacing: false</code>，监听 HTTP 80（非生产默认，见<a href="#security">已知风险</a>），<code>/ping</code> 每 15 秒做一次健康检查，安全组只放行 VPC CIDR，访问日志写入 S3</td>
 <td>输出 <code>MemoryEndpoint = http://&lt;ALB DNS&gt;</code></td>
 </tr>
 <tr>
@@ -1139,7 +1140,7 @@ RETURNING *
 <li>把<strong>已有洞察</strong>一起交给 <code>REFLECTION_PROMPT</code>，只要求输出 1–5 条<strong>新的</strong>洞察；</li>
 <li>结果按行拆开，原样 <code>add_raw</code>，跳过与已有洞察完全相同的行。不经过 mem0 的英文抽取 prompt（中国区第二轮实测修复的两个问题，见 <a href="#tests">实测记录</a>）。</li>
 </ol>
-<p><strong>模型</strong>（<code>llm.py</code>、<code>engine.py</code>）：summary / episodic / reflection 使用 <code>llm.build_chat</code>，即 <code>OpenAICompatibleChat</code>（chat.completions）。每次调用都限定 <code>maxTokens=2000</code>（<code>MAX_TOKENS</code>，摘要 / episode / 洞察都很短）；重试有上限（<code>MAX_ATTEMPTS=3</code>，即 OpenAI 客户端 <code>max_retries=2</code>），再失败就交给任务队列整体重试；每次调用都以 INFO 级别记录 <code>llm usage model=… input_tokens=… output_tokens=…</code>，可以在 worker 日志组里统计模型用量。semantic / pref 由 mem0 通过它的 <code>openai</code> LLM 配置调用同一个端点。只有设置了 <code>LLM_TEMPERATURE</code> 才会传 temperature（Claude Sonnet 5.x 不接受这个参数）。</p>
+<p><strong>模型</strong>（<code>llm.py</code>、<code>engine.py</code>）：summary / episodic / reflection 使用 <code>llm.build_chat</code>，即 <code>OpenAICompatibleChat</code>（chat.completions）。每次调用都限定 <code>maxTokens=2000</code>（<code>MAX_TOKENS</code>，摘要 / episode / 洞察都很短）；重试有上限（<code>MAX_ATTEMPTS=3</code>，即 OpenAI 客户端 <code>max_retries=2</code>），再失败就交给任务队列整体重试；每次调用都以 INFO 级别记录 <code>llm usage model=… prompt=… completion=…</code>（prompt / completion token 数），可以在 worker 日志组里统计模型用量。semantic / pref 由 mem0 通过它的 <code>openai</code> LLM 配置调用同一个端点。只有设置了 <code>LLM_TEMPERATURE</code> 才会传 temperature（Claude Sonnet 5.x 不接受这个参数）。</p>
 <p><strong>过期清理</strong>（<code>worker.housekeeping</code>）</p>
 <div class="codeblock"><pre><code class="language-python">with self.db.tx() as cur:
     cur.execute(&quot;SELECT pg_try_advisory_xact_lock(%s) AS locked&quot;, (727275,))   # 事务级锁，提交/回滚即释放
@@ -1402,7 +1403,7 @@ RETURNING *
 </tr>
 <tr>
 <td>检索增强</td>
-<td>mem0 的 BM25 / 实体增强依赖 spaCy 英文模型，镜像默认不装（中文场景以向量检索为主）；需要时安装 <code>mem0ai[nlp]</code> 并预置 <code>en_core_web_sm</code></td>
+<td>mem0 的 BM25 / 实体增强依赖 spaCy 英文模型，镜像默认不装（中文场景以向量检索为主）；需要时安装固定版本 <code>mem0ai[nlp]==2.2.1</code>、<code>spacy==3.8.7</code> 并预置 <code>en_core_web_sm-3.8.0</code></td>
 <td><code>Dockerfile</code></td>
 </tr>
 <tr>
@@ -1721,6 +1722,49 @@ RETURNING *
 <div class="callout warn"><b>生产环境请收紧允许列表</b>
 <p>CDK 的默认值 <code>arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/*</code> 放行本账号<strong>任意</strong> assumed-role，包括 CodeBuild、验收主机等角色。生产环境应设为具体的 Runtime 执行角色：<code>-c memoryAllowedPrincipals=arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/&lt;RuntimeRole&gt;/*</code>，并且分区要写死为 <code>aws-cn</code>（<code>auth.py</code> 的主机正则也接受 global STS）。</p>
 </div>
+<h3 id="基础设施检查cdk_nag">基础设施检查（cdk_nag）</h3>
+<p><code>infra/bin/app.ts</code> 在每次 synth 时运行 <a href="https://github.com/cdklabs/cdk-nag">cdk_nag</a> 的 AWS Solutions 规则，未处理的问题会让 synth 失败（<code>infra/test/app.test.ts</code> 也做同样的检查）。已修复的项：VPC flow log、ALB 访问日志、源码桶的访问日志、CodeBuild 使用客户托管 KMS 密钥、Aurora 启用 IAM 数据库认证。以下几项在代码里逐条压制并写明原因：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>规则</th>
+<th>资源</th>
+<th>原因</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IAM5</td>
+<td>CodeBuild 角色、ECS 执行角色</td>
+<td>CDK grant 生成的通配符：源码桶对象（<code>bucket/*</code>）、项目自己的日志组和报告组（<code>name-*</code>），以及不支持资源级权限的 <code>ecr:GetAuthorizationToken</code></td>
+</tr>
+<tr>
+<td>ECS2</td>
+<td>api / worker 任务定义</td>
+<td>环境变量里只有模型名、端口、数据库主机等非机密配置；数据库密码和模型 key 通过 Secrets Manager 注入</td>
+</tr>
+<tr>
+<td>SMG4</td>
+<td>Aurora 生成的 secret</td>
+<td>轮换密码会让 Memory 任务的常驻连接池失效，需要配合 ECS 滚动重启；有要求时自行开启</td>
+</tr>
+<tr>
+<td>S1</td>
+<td>两个日志桶</td>
+<td>它们本身就是访问日志的目的地</td>
+</tr>
+<tr>
+<td>EC23</td>
+<td>ALB 安全组</td>
+<td>入站只放行 VPC CIDR（部署时解析），cdk_nag 无法静态判断</td>
+</tr>
+<tr>
+<td>IAM4 / EC28 / EC29</td>
+<td>可选的验收主机</td>
+<td>SSM 托管策略是会话管理的最小集；主机是临时的，验收完删除</td>
+</tr>
+</tbody>
+</table></div>
 <h3 id="已知风险">已知风险</h3>
 <div class="table-wrap"><table>
 <thead>
@@ -1734,7 +1778,7 @@ RETURNING *
 <tr>
 <td>ALB 是明文 HTTP</td>
 <td>CDK 默认在内网 ALB 上监听 HTTP 80。VPC 内能抓包的人可以看到 Memory 内容和身份头</td>
-<td>流量不出 VPC，ALB 安全组只放行 VPC CIDR；需要传输加密时自行给 ALB 加 HTTPS 监听（ACM 证书），并把 endpoint 改为 https（当前 CDK 没有这部分）</td>
+<td>默认配置只适合非生产验证。流量不出 VPC，ALB 安全组只放行 VPC CIDR；<strong>生产环境必须</strong>给 ALB 加 HTTPS 443 监听（中国区导入证书到 ACM 或用 AWS Private CA）、删除 HTTP 80，并把 endpoint 改为 https，步骤见 <a href="guidance.html">使用指南</a>（当前 CDK 没有这部分）</td>
 </tr>
 <tr>
 <td>预签名 URL 可重放</td>

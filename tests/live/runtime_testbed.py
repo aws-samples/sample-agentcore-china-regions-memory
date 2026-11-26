@@ -1,7 +1,7 @@
 """Live testbed: deploy an agent image (e.g. examples/memory-cs-agent) to (China) AgentCore Runtime in VPC mode and invoke it.
 
     python runtime_testbed.py setup --image <ecr uri> --memory-endpoint http://<alb> [--env K=V ...]
-    python runtime_testbed.py invoke --prompt "..." [--session S] [--actor A]
+    python runtime_testbed.py invoke --prompt "..." [--session S] [--actor A] [--raw]
     python runtime_testbed.py update-env --env K=V ...
     python runtime_testbed.py teardown
 Uses the private subnets of the <STACK_PREFIX>-foundation VPC (env STACK_PREFIX, default agentcore-cn); the Runtime role may
@@ -48,6 +48,7 @@ def setup(args, s: boto3.Session):
         sg = ec2.describe_security_groups(Filters=[{"Name": "group-name", "Values": [f"{PREFIX}-runtime"]},
                                                    {"Name": "vpc-id", "Values": [vpc_id]}])["SecurityGroups"][0]["GroupId"]
 
+    runtime_name = os.environ.get("RUNTIME_NAME", f"{PREFIX.replace('-', '_')}_memory_agent")
     role_name = f"{PREFIX}-runtime"
     trust = {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": {"Service": "bedrock-agentcore.amazonaws.com"},
                                                      "Action": "sts:AssumeRole", "Condition": {"StringEquals": {"aws:SourceAccount": account}}}]}
@@ -59,14 +60,20 @@ def setup(args, s: boto3.Session):
     iam.put_role_policy(RoleName=role_name, PolicyName="inline", PolicyDocument=json.dumps({"Version": "2012-10-17", "Statement": [
         {"Effect": "Allow", "Action": ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"], "Resource": arn("ecr", "repository/*")},
         {"Effect": "Allow", "Action": "ecr:GetAuthorizationToken", "Resource": "*"},
-        {"Effect": "Allow", "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams",
-                                       "logs:DescribeLogGroups"], "Resource": "*"},
+        # Least privilege: write only to the AgentCore Runtime log groups; listing log groups needs "*" by API design.
+        {"Effect": "Allow", "Action": ["logs:CreateLogGroup", "logs:DescribeLogStreams"],
+         "Resource": arn("logs", "log-group:/aws/bedrock-agentcore/runtimes/*")},
+        {"Effect": "Allow", "Action": "logs:DescribeLogGroups", "Resource": arn("logs", "log-group:*")},
+        {"Effect": "Allow", "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+         "Resource": arn("logs", "log-group:/aws/bedrock-agentcore/runtimes/*:log-stream:*")},
         {"Effect": "Allow", "Action": ["xray:PutTraceSegments", "xray:PutTelemetryRecords", "xray:GetSamplingRules",
                                        "xray:GetSamplingTargets"], "Resource": "*"},
         {"Effect": "Allow", "Action": "cloudwatch:PutMetricData", "Resource": "*",
          "Condition": {"StringEquals": {"cloudwatch:namespace": "bedrock-agentcore"}}},
         {"Effect": "Allow", "Action": ["bedrock-agentcore:GetWorkloadAccessToken", "bedrock-agentcore:GetWorkloadAccessTokenForJWT",
-                                       "bedrock-agentcore:GetWorkloadAccessTokenForUserId"], "Resource": "*"},
+                                       "bedrock-agentcore:GetWorkloadAccessTokenForUserId"],
+         "Resource": [arn("bedrock-agentcore", "workload-identity-directory/default"),
+                      arn("bedrock-agentcore", f"workload-identity-directory/default/workload-identity/{runtime_name}-*")]},
         {"Effect": "Allow", "Action": "secretsmanager:GetSecretValue", "Resource": arn("secretsmanager", f"secret:{MODEL_SECRET}-*")},
     ]}))
     time.sleep(10)
@@ -74,7 +81,7 @@ def setup(args, s: boto3.Session):
     env = dict(kv.split("=", 1) for kv in args.env or [])
     env["AGENTCORE_CN_MEMORY_ENDPOINT"] = args.memory_endpoint
     rt = ctl.create_agent_runtime(
-        agentRuntimeName=os.environ.get("RUNTIME_NAME", f"{PREFIX.replace('-', '_')}_memory_agent"),
+        agentRuntimeName=runtime_name,
         agentRuntimeArtifact={"containerConfiguration": {"containerUri": args.image}},
         roleArn=role_arn,
         networkConfiguration={"networkMode": "VPC", "networkModeConfig": {"subnets": subnets, "securityGroups": [sg]}},
@@ -117,7 +124,34 @@ def invoke(args, s: boto3.Session):
         # Spring-based (Java) agents answer 415 without it; Python BedrockAgentCoreApp tolerates its absence.
         contentType="application/json", accept="application/json",
         payload=json.dumps({"prompt": args.prompt, "actor_id": args.actor}).encode())
-    print(r["response"].read().decode())
+    body = r["response"].read().decode()
+    # The response can contain recalled end-user data: print only the answer unless --raw is given,
+    # and do not forward this output to shared logs.
+    if args.raw:
+        print(body)
+        return
+    print(answer_text(body) or f"<{len(body)} bytes; use --raw to print the full response>")
+
+
+def answer_text(body: str) -> str | None:
+    """The answer from a JSON response ({"answer": ...}) or a Strands SSE stream (text deltas), else None."""
+    try:
+        data = json.loads(body)
+        return data.get("answer") or data.get("result") if isinstance(data, dict) else None
+    except ValueError:
+        pass
+    parts = []
+    for line in body.splitlines():
+        if not line.startswith("data: "):
+            continue
+        try:
+            event = json.loads(line[6:])
+        except ValueError:
+            continue
+        delta = event.get("event", {}).get("contentBlockDelta", {}).get("delta", {}) if isinstance(event, dict) else {}
+        if isinstance(delta.get("text"), str):
+            parts.append(delta["text"])
+    return "".join(parts) or None
 
 
 def teardown(args, s: boto3.Session):
@@ -160,6 +194,7 @@ def main():
     a.add_argument("--prompt", required=True)
     a.add_argument("--session")
     a.add_argument("--actor", default="user-1")
+    a.add_argument("--raw", action="store_true", help="print the full response (may contain recalled end-user data)")
     sub.add_parser("teardown")
     args = p.parse_args()
     {"setup": setup, "update-env": update_env, "invoke": invoke, "teardown": teardown}[args.cmd](args, boto3.Session())

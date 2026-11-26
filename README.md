@@ -120,6 +120,8 @@ cd infra && npm ci && npm test
 
 ## Security
 
+The default deployment is meant for non-production evaluation. The internal ALB serves **plain HTTP inside the VPC**: memory content and the presigned STS identity header are not encrypted in transit between the caller and the ALB. For production, add an HTTPS (443) listener with a certificate imported into ACM or issued by AWS Private CA, remove the HTTP listener, and point `AGENTCORE_CN_MEMORY_ENDPOINT` at the https URL. The steps are in [docs/guidance.html](docs/guidance.html). Keep the allow list of caller role ARNs as small as possible, and do not log request headers.
+
 See [CONTRIBUTING](CONTRIBUTING.md#security-issue-notifications) for more information.
 
 ## License

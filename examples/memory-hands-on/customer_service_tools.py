@@ -1,6 +1,6 @@
 """
 Mock customer service tools, copied from aws-samples/sample-strands-agents-hands-on-workshop
-(samples/shared/customer_service_tools.py, MIT-0).
+(samples/shared/customer_service_tools.py, MIT-0). Modified: the sample e-mail addresses use the reserved example.com domain.
 """
 
 from strands import tool
@@ -10,13 +10,13 @@ from strands import tool
 CUSTOMERS = {
     "C-1001": {
         "name": "Sarah Johnson",
-        "email": "sarah.johnson@email.com",
+        "email": "customer1@example.com",
         "phone": "555-0142",
         "account_status": "active",
     },
     "C-1002": {
         "name": "Mike Chen",
-        "email": "mike.chen@email.com",
+        "email": "customer2@example.com",
         "phone": "555-0198",
         "account_status": "active",
     },

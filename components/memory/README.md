@@ -81,7 +81,7 @@ namespace 模板变量：`{actorId}`、`{sessionId}`、`{memoryStrategyId}`，�
 - `ListMemoryRecords` 分页基于偏移量（mem0 `get_all` 不支持游标），超大命名空间下翻页成本线性增长。
 - `RetrieveMemoryRecords` 一次返回 `topK` 条，不分页。
 - 不支持：记录流式投递（`streamDeliveryResources` 只保存不投递）、KMS 客户托管密钥（`encryptionKeyArn` 只保存；请用 Aurora 存储加密）、跨账号访问、memory 资源 tag API。
-- mem0 的 BM25 / 实体增强依赖 spaCy 英文模型；镜像默认不安装（中文场景以向量检索为主），需要时 `pip install mem0ai[nlp]` 并预置 `en_core_web_sm`。
+- mem0 的 BM25 / 实体增强依赖 spaCy 英文模型；镜像默认不安装（中文场景以向量检索为主），需要时安装固定版本 `pip install "mem0ai[nlp]==2.2.1" "spacy==3.8.7"`，并预置 `python -m spacy download en_core_web_sm-3.8.0 --direct`。
 - `EMBEDDING_DIMS` 决定 mem0 向量表维度，**首次启动后不能修改**（换模型需新建 `MEM0_COLLECTION`）。
 - 重名 `CreateMemory` 返回 `ValidationException`（"already exists"）：与原生一致，SDK 的 `create_or_get_memory` 依赖这个错误码。
 

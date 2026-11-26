@@ -120,7 +120,9 @@ cd infra && npm ci && npm test
 
 ## 安全
 
-详见 [CONTRIBUTING](CONTRIBUTING.md#security-issue-notifications)。
+默认部署用于非生产验证。内网 ALB 在 **VPC 内使用明文 HTTP**：调用方到 ALB 这一跳，Memory 内容和预签名 STS 身份头都不加密。生产环境请给 ALB 加 HTTPS 443 监听（证书导入 ACM 或由 AWS Private CA 签发）、删除 HTTP 监听，并把 `AGENTCORE_CN_MEMORY_ENDPOINT` 改为 https 地址，步骤见 [docs/guidance.html](docs/guidance.html)。调用方角色 ARN 的允许列表尽量小，不要把请求头写进日志。
+
+安全问题的报告方式详见 [CONTRIBUTING](CONTRIBUTING.md#security-issue-notifications)。
 
 ## 许可证
 

@@ -1,5 +1,6 @@
-import { App } from 'aws-cdk-lib';
-import { Match, Template } from 'aws-cdk-lib/assertions';
+import { App, Aspects } from 'aws-cdk-lib';
+import { Annotations, Match, Template } from 'aws-cdk-lib/assertions';
+import { AwsSolutionsChecks } from 'cdk-nag';
 import { BuildStack } from '../lib/build-stack';
 import { loadConfig } from '../lib/config';
 import { FoundationStack } from '../lib/foundation-stack';
@@ -69,4 +70,18 @@ test('memoryCollection sets MEM0_COLLECTION', () => {
   const json = JSON.stringify(Template.fromStack(synth({ memoryCollection: 'records_v2' }).memory).toJSON());
   expect(json).toMatch(/MEM0_COLLECTION/);
   expect(json).toMatch(/records_v2/);
+});
+
+test('cdk_nag AWS Solutions checks report no unsuppressed errors or warnings', () => {
+  const app = new App({ context: { llmProvider: 'openai', llmModel: 'chat', embeddingProvider: 'openai', embeddingModel: 'emb', memoryAcceptanceHost: 'true' } });
+  const config = loadConfig(app.node);
+  const foundation = new FoundationStack(app, 'nf', { env, config });
+  const all = [new BuildStack(app, 'nb', { env, config }), foundation, new MemoryStack(app, 'nm', { env, config, foundation })];
+  Aspects.of(app).add(new AwsSolutionsChecks());
+  app.synth();
+  for (const stack of all) {
+    const a = Annotations.fromStack(stack);
+    const found = [...a.findError('*', Match.stringLikeRegexp('AwsSolutions-.*')), ...a.findWarning('*', Match.stringLikeRegexp('AwsSolutions-.*'))];
+    expect(found.map((f) => `${f.id}: ${String(f.entry.data).split('\n')[0]}`)).toEqual([]);
+  }
 });

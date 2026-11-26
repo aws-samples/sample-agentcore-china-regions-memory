@@ -1,8 +1,10 @@
 import { Duration, RemovalPolicy, Stack, StackProps } from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
+import * as logs from 'aws-cdk-lib/aws-logs';
 import * as rds from 'aws-cdk-lib/aws-rds';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
+import { NagSuppressions } from 'cdk-nag';
 import { Construct } from 'constructs';
 import { AppConfig } from './config';
 
@@ -27,6 +29,16 @@ export class FoundationStack extends Stack {
     this.vpc = cfg.vpcId
       ? ec2.Vpc.fromLookup(this, 'Vpc', { vpcId: cfg.vpcId })
       : new ec2.Vpc(this, 'Vpc', { maxAzs: 2, natGateways: cfg.natGateways });
+    if (!cfg.vpcId) {
+      // VPC flow logs to CloudWatch Logs (cdk_nag AwsSolutions-VPC7). An existing VPC (-c vpcId) keeps its own setup.
+      (this.vpc as ec2.Vpc).addFlowLog('FlowLog', {
+        destination: ec2.FlowLogDestination.toCloudWatchLogs(new logs.LogGroup(this, 'FlowLogs', {
+          retention: logs.RetentionDays.ONE_MONTH,
+          removalPolicy: cfg.testMode ? RemovalPolicy.DESTROY : RemovalPolicy.RETAIN,
+        })),
+        trafficType: ec2.FlowLogTrafficType.ALL,
+      });
+    }
 
     this.cluster = new ecs.Cluster(this, 'Cluster', {
       vpc: this.vpc,
@@ -53,10 +65,25 @@ export class FoundationStack extends Stack {
         defaultDatabaseName: 'agentcore',
         credentials: rds.Credentials.fromGeneratedSecret('agentcore'),
         storageEncrypted: true,
+        iamAuthentication: true,   // cdk_nag AwsSolutions-RDS6; the service itself uses the generated secret
         backup: { retention: Duration.days(7) },
         deletionProtection: !cfg.testMode,
         removalPolicy: cfg.testMode ? RemovalPolicy.DESTROY : RemovalPolicy.SNAPSHOT,
       });
+      // applyToChildren: the generated secret is a child of the cluster (Database/Secret).
+      NagSuppressions.addResourceSuppressions(this.database, [{
+        id: 'AwsSolutions-SMG4',
+        reason: 'Rotating the database password breaks the long-lived connection pools of the Memory tasks until they '
+          + 'restart. Enable rotation (single-user, Secrets Manager rotation Lambda) together with a rolling restart '
+          + 'of the ECS services if your policy requires it.',
+      }], true);
+      if (cfg.testMode) {
+        NagSuppressions.addResourceSuppressions(this.database, [{
+          id: 'AwsSolutions-RDS10',
+          reason: 'testMode only: disposable test deployments turn deletion protection off so the stack can be destroyed. '
+            + 'Default deployments keep it on.',
+        }]);
+      }
     }
   }
 }

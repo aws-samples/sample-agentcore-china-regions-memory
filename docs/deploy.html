@@ -337,6 +337,12 @@ AWS_REGION=cn-northwest-1 npx cdk deploy agentcore-cn-foundation agentcore-cn-me
   --region cn-northwest-1 --profile &lt;cn-profile&gt;
 </code></pre></div>
 <p><code>MemoryEndpoint</code> 是内网 ALB 地址（<code>http://internal-&lt;...&gt;.elb.amazonaws.com.cn</code>），agent 的 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> 就填它；<code>AcceptanceHostId</code> 是验收主机的实例 ID。</p>
+<blockquote>
+<p><strong>传输加密（生产环境必须配置）</strong>：CDK 默认在内网 ALB 上只监听 HTTP 80，适合非生产验证。这一跳在 VPC 内是明文：Memory 内容（对话、长期记录）和身份头 <code>X-AgentCore-CN-Identity</code>（预签名 STS URL，约 20 分钟内可被重放）都不加密，VPC 内能抓包的人可以看到。生产环境请：
+1. 准备证书：中国区可以把证书导入 ACM（<code>aws acm import-certificate</code>），或用 AWS Private CA 签发私有证书；
+2. 在内网 ALB 上加 HTTPS 443 监听（TLS 策略如 <code>ELBSecurityPolicy-TLS13-1-2-2021-06</code>），删除 HTTP 80 监听，安全组改为只放行 443（CDK 代码在 <code>infra/lib/memory-stack.ts</code> 的 <code>alb.addListener</code>）；
+3. 把 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> 改为 <code>https://&lt;证书中的域名&gt;</code>（用 Route 53 私有托管区把该域名解析到 ALB）；私有 CA 签发的证书，在调用方设置 <code>AWS_CA_BUNDLE</code> 指向该 CA 证书。</p>
+</blockquote>
 <p><strong>6. 在 VPC 内验证服务</strong></p>
 <div class="codeblock"><pre><code class="language-bash">aws ssm start-session --target &lt;AcceptanceHostId&gt; --region cn-northwest-1 --profile &lt;cn-profile&gt;
 # 以下在主机上执行
@@ -592,11 +598,12 @@ EOF
 <p>用到 IngestData（导入历史 / CRM 数据）时，再按 <a href="guidance.html#api-examples">开发指南 · 常用请求示例</a> 检查：返回 <code>sessionId</code>；同一个 <code>clientToken</code> 重复调用返回同一个 <code>sessionId</code>；ListActors 不含该 actor（内容不进短期记忆）；1 分钟内该 actor 的 namespace 下出现记录。</p>
 <h2 id="ops"><span class="num">9</span>运维与排障</h2>
 <h3 id="日志">日志</h3>
+<p>另有两类审计日志：VPC flow log（foundation 栈的日志组，名字含 <code>FlowLogs</code>，保留 1 个月；用 <code>-c vpcId</code> 复用已有 VPC 时不创建）和 ALB 访问日志（memory 栈的 S3 桶 <code>…-alblogs…</code>，前缀 <code>memory-alb/</code>，保留 90 天）。build 栈的源码桶的访问日志写到同栈的 <code>…-accesslogs…</code> 桶。</p>
 <p>memory 栈为 api 和 worker 各建一个日志组（名字含 <code>apiLogs</code> / <code>workerLogs</code>，保留 1 个月）：</p>
 <div class="codeblock"><pre><code class="language-bash">aws logs describe-log-groups --log-group-name-prefix agentcore-cn-memory \
   --query 'logGroups[].logGroupName' --output text --region cn-northwest-1 --profile &lt;cn-profile&gt;
 
-# worker 里的模型用量，形如：llm usage model=&lt;chat-model&gt; input_tokens=1234 output_tokens=210
+# worker 里的模型用量，形如：llm usage model=&lt;chat-model&gt; prompt=1234 completion=210
 aws logs filter-log-events --log-group-name &lt;worker 日志组&gt; --filter-pattern '&quot;llm usage&quot;' \
   --start-time $(( ($(date +%s) - 3600) * 1000 )) --query 'events[].message' --output text \
   --region cn-northwest-1 --profile &lt;cn-profile&gt;
@@ -616,9 +623,9 @@ aws logs filter-log-events --log-group-name &lt;worker 日志组&gt; --filter-pa
 <td>worker 已启动</td>
 </tr>
 <tr>
-<td><code>llm usage model=… input_tokens=… output_tokens=…</code></td>
+<td><code>llm usage model=… prompt=… completion=…</code></td>
 <td>worker</td>
-<td>一次模型调用的 token 用量（summary / episodic / reflection；semantic / preference 由 mem0 调用，不记这一行）</td>
+<td>一次模型调用的 token 用量（prompt / completion token 数）（summary / episodic / reflection；semantic / preference 由 mem0 调用，不记这一行）</td>
 </tr>
 <tr>
 <td><code>extraction job job-… failed</code> + 堆栈</td>
@@ -774,7 +781,7 @@ aws secretsmanager delete-secret --secret-id agentcore-cn/model --region cn-nort
 <ul>
 <li><strong>foundation 栈 <code>DELETE_FAILED</code></strong>：多半是 VPC 里还有 Runtime 的 ENI（类型 <code>agentic_ai</code>，由服务管理，不能手工删除）。Runtime 删除后这些 ENI 可能几个小时才释放（cn-north-1 实测超过 3.5 小时）。用 <code>aws ec2 describe-network-interfaces --filters Name=group-id,Values=&lt;runtime-sg&gt;</code> 确认为空后，删掉 Runtime 的安全组，再重新执行第 2 步。</li>
 <li><strong>复用 VPC（<code>-c vpcId</code>）时</strong>：foundation 栈不删除 VPC，残留的 Runtime ENI 不会挡住第 2 步；但 Runtime 的安全组仍要等 ENI 释放后才能删（实测几分钟到几个小时）。</li>
-<li><strong>删栈后会留下的资源</strong>，确认不再需要后手工删除：Aurora 最终快照（非 <code>testMode</code> 时保留）、ECR 仓库 <code>agentcore-cn/*</code>（非 <code>testMode</code> 时保留）、日志组（memory 栈的 <code>apiLogs</code> / <code>workerLogs</code>、<code>/aws/codebuild/agentcore-cn-images*</code>、<code>/aws/lambda/agentcore-cn-build-CustomS3AutoDelete*</code>、<code>/aws/ecs/containerinsights/agentcore-cn/performance</code>、Runtime 的 <code>/aws/bedrock-agentcore/runtimes/&lt;runtime-id&gt;-DEFAULT</code>）。ECR 仓库用 <code>aws ecr delete-repository --force</code> 删除。</li>
+<li><strong>删栈后会留下的资源</strong>，确认不再需要后手工删除：Aurora 最终快照（非 <code>testMode</code> 时保留）、ECR 仓库 <code>agentcore-cn/*</code>（非 <code>testMode</code> 时保留）、S3 日志桶（build 栈的 <code>…-accesslogs…</code>、memory 栈的 <code>…-alblogs…</code>，<strong>总是保留</strong>：日志延迟投递，删栈时清空会和后到的日志冲突；删栈约 10 分钟后用 <code>aws s3 rb s3://&lt;bucket&gt; --force</code> 删除）、日志组（foundation 栈的 VPC flow log 日志组，非 <code>testMode</code> 时保留；memory 栈的 <code>apiLogs</code> / <code>workerLogs</code>、<code>/aws/codebuild/agentcore-cn-images*</code>、<code>/aws/lambda/agentcore-cn-build-CustomS3AutoDelete*</code>、<code>/aws/ecs/containerinsights/agentcore-cn/performance</code>、Runtime 的 <code>/aws/bedrock-agentcore/runtimes/&lt;runtime-id&gt;-DEFAULT</code>）。ECR 仓库用 <code>aws ecr delete-repository --force</code> 删除。</li>
 <li>CDK bootstrap 栈 <code>CDKToolkit</code> 可能还被账号里的其他 CDK 应用使用，不要删。</li>
 </ul>
 <h2 id="cost"><span class="num">12</span>成本构成</h2>
@@ -815,7 +822,7 @@ aws secretsmanager delete-secret --secret-id agentcore-cn/model --region cn-nort
 </tr>
 <tr>
 <td>其他</td>
-<td>CloudWatch Logs（保留 1 个月）、Container Insights、Secrets Manager、ECR、CodeBuild</td>
+<td>CloudWatch Logs（保留 1 个月，含 VPC flow log）、ALB 和 S3 访问日志（S3，保留 90 天）、KMS 客户托管密钥 1 个（CodeBuild 用）、Container Insights、Secrets Manager、ECR、CodeBuild</td>
 <td>通常较小</td>
 </tr>
 </tbody>

@@ -32,8 +32,8 @@ class OpenAICompatibleChat:
             messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
         )
         if response.usage:
-            log.info("llm usage model=%s input_tokens=%s output_tokens=%s", self.model,  # nosemgrep  (token counts, not credentials)
-                     response.usage.prompt_tokens, response.usage.completion_tokens)
+            usage = response.usage
+            log.info("llm usage model=%s prompt=%s completion=%s", self.model, usage.prompt_tokens, usage.completion_tokens)
         return (response.choices[0].message.content or "").strip()
 
 

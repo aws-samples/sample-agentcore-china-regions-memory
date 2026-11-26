@@ -317,6 +317,12 @@ export AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;     # 在 Runtime 上
   --region cn-northwest-1 --profile &lt;cn-profile&gt;
 </code></pre></div>
 <p>Runtime（VPC 模式）和 VPC 内的机器直接填这个地址；在本机通过 SSM 端口转发访问时填转发的本地地址（如 <code>http://localhost:18080</code>，见 <a href="#prepare">准备</a>）。</p>
+<blockquote>
+<p><strong>传输加密（生产环境必须配置）</strong>：CDK 默认在内网 ALB 上只监听 HTTP 80，适合非生产验证。这一跳在 VPC 内是明文：Memory 内容（对话、长期记录）和身份头 <code>X-AgentCore-CN-Identity</code>（预签名 STS URL，约 20 分钟内可被重放）都不加密，VPC 内能抓包的人可以看到。生产环境请：
+1. 准备证书：中国区可以把证书导入 ACM（<code>aws acm import-certificate</code>），或用 AWS Private CA 签发私有证书；
+2. 在内网 ALB 上加 HTTPS 443 监听（TLS 策略如 <code>ELBSecurityPolicy-TLS13-1-2-2021-06</code>），删除 HTTP 80 监听，安全组改为只放行 443（CDK 代码在 <code>infra/lib/memory-stack.ts</code> 的 <code>alb.addListener</code>）；
+3. 把 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> 改为 <code>https://&lt;证书中的域名&gt;</code>（用 Route 53 私有托管区把该域名解析到 ALB）；私有 CA 签发的证书，在调用方设置 <code>AWS_CA_BUNDLE</code> 指向该 CA 证书。</p>
+</blockquote>
 <p>包里带一个 <code>agentcore_cn.pth</code>，Python 解释器启动时自动执行安装钩子，所以下面这些写法都<strong>不需要 import 任何新东西</strong>。禁用了 <code>.pth</code> 的环境，在创建任何 client 之前调用 <code>import agentcore_cn; agentcore_cn.install()</code>；设置 <code>AGENTCORE_CN_AUTOLOAD=false</code> 可以关闭自动加载。</p>
 <p>Strands（本文示例使用，中国区已实测）：</p>
 <div class="codeblock"><pre><code class="language-python">from bedrock_agentcore.memory.integrations.strands.config import AgentCoreMemoryConfig, RetrievalConfig
@@ -1037,7 +1043,7 @@ aws iam create-role --role-name memory-cs-agent-runtime \
   --region cn-northwest-1 --profile &lt;cn-profile&gt;
 </code></pre></div>
 <p>IAM 角色名在账号内全局唯一；3b 的安全组名在 VPC 内唯一（复用的 VPC 里可能已有 <code>memory-cs-agent-runtime</code>）；3c 的 Runtime 名在区域内唯一。部署第二套示例（同账号另一个区域，或同区域再来一套）时，三者加同一个后缀（如 <code>-cnn1</code>，Runtime 名用 <code>--name memory_cs_agent_cnn1</code>），下面的命令和 S3c 的 <code>--role-arn</code>、S9 的删除命令相应替换。</p>
-<p>权限策略：拉取 ECR 镜像、写 CloudWatch Logs、X-Ray 和 <code>bedrock-agentcore</code> 命名空间的指标（可观测性）、获取工作负载访问令牌（Runtime 的 Identity 能力）、读取模型 secret：</p>
+<p>权限策略：拉取 ECR 镜像、写 CloudWatch Logs、X-Ray 和 <code>bedrock-agentcore</code> 命名空间的指标（可观测性）、获取工作负载访问令牌（Runtime 的 Identity 能力）、读取模型 secret。日志只能写 Runtime 自己的日志组，令牌只能取本 Runtime 的工作负载身份；<code>Resource: "*"</code> 只留给 API 本身不支持资源级权限的动作（<code>ecr:GetAuthorizationToken</code>、X-Ray、带命名空间条件的 <code>PutMetricData</code>）。改名或加后缀时同步替换 <code>memory_cs_agent</code>：</p>
 <div class="codeblock"><pre><code class="language-bash">cat &gt; policy.json &lt;&lt;'EOF'
 {
   &quot;Version&quot;: &quot;2012-10-17&quot;,
@@ -1045,15 +1051,21 @@ aws iam create-role --role-name memory-cs-agent-runtime \
     {&quot;Effect&quot;: &quot;Allow&quot;, &quot;Action&quot;: [&quot;ecr:BatchGetImage&quot;, &quot;ecr:GetDownloadUrlForLayer&quot;],
      &quot;Resource&quot;: &quot;arn:aws-cn:ecr:cn-northwest-1:&lt;account-id&gt;:repository/*&quot;},
     {&quot;Effect&quot;: &quot;Allow&quot;, &quot;Action&quot;: &quot;ecr:GetAuthorizationToken&quot;, &quot;Resource&quot;: &quot;*&quot;},
-    {&quot;Effect&quot;: &quot;Allow&quot;, &quot;Action&quot;: [&quot;logs:CreateLogGroup&quot;, &quot;logs:CreateLogStream&quot;, &quot;logs:PutLogEvents&quot;,
-                                   &quot;logs:DescribeLogStreams&quot;, &quot;logs:DescribeLogGroups&quot;], &quot;Resource&quot;: &quot;*&quot;},
+    {&quot;Effect&quot;: &quot;Allow&quot;, &quot;Action&quot;: [&quot;logs:CreateLogGroup&quot;, &quot;logs:DescribeLogStreams&quot;],
+     &quot;Resource&quot;: &quot;arn:aws-cn:logs:cn-northwest-1:&lt;account-id&gt;:log-group:/aws/bedrock-agentcore/runtimes/*&quot;},
+    {&quot;Effect&quot;: &quot;Allow&quot;, &quot;Action&quot;: &quot;logs:DescribeLogGroups&quot;,
+     &quot;Resource&quot;: &quot;arn:aws-cn:logs:cn-northwest-1:&lt;account-id&gt;:log-group:*&quot;},
+    {&quot;Effect&quot;: &quot;Allow&quot;, &quot;Action&quot;: [&quot;logs:CreateLogStream&quot;, &quot;logs:PutLogEvents&quot;],
+     &quot;Resource&quot;: &quot;arn:aws-cn:logs:cn-northwest-1:&lt;account-id&gt;:log-group:/aws/bedrock-agentcore/runtimes/*:log-stream:*&quot;},
     {&quot;Effect&quot;: &quot;Allow&quot;, &quot;Action&quot;: [&quot;xray:PutTraceSegments&quot;, &quot;xray:PutTelemetryRecords&quot;,
                                    &quot;xray:GetSamplingRules&quot;, &quot;xray:GetSamplingTargets&quot;], &quot;Resource&quot;: &quot;*&quot;},
     {&quot;Effect&quot;: &quot;Allow&quot;, &quot;Action&quot;: &quot;cloudwatch:PutMetricData&quot;, &quot;Resource&quot;: &quot;*&quot;,
      &quot;Condition&quot;: {&quot;StringEquals&quot;: {&quot;cloudwatch:namespace&quot;: &quot;bedrock-agentcore&quot;}}},
     {&quot;Effect&quot;: &quot;Allow&quot;, &quot;Action&quot;: [&quot;bedrock-agentcore:GetWorkloadAccessToken&quot;,
                                    &quot;bedrock-agentcore:GetWorkloadAccessTokenForJWT&quot;,
-                                   &quot;bedrock-agentcore:GetWorkloadAccessTokenForUserId&quot;], &quot;Resource&quot;: &quot;*&quot;},
+                                   &quot;bedrock-agentcore:GetWorkloadAccessTokenForUserId&quot;],
+     &quot;Resource&quot;: [&quot;arn:aws-cn:bedrock-agentcore:cn-northwest-1:&lt;account-id&gt;:workload-identity-directory/default&quot;,
+                  &quot;arn:aws-cn:bedrock-agentcore:cn-northwest-1:&lt;account-id&gt;:workload-identity-directory/default/workload-identity/memory_cs_agent*&quot;]},
     {&quot;Effect&quot;: &quot;Allow&quot;, &quot;Action&quot;: &quot;secretsmanager:GetSecretValue&quot;,
      &quot;Resource&quot;: &quot;arn:aws-cn:secretsmanager:cn-northwest-1:&lt;account-id&gt;:secret:&lt;secret-name&gt;-*&quot;}
   ]
@@ -1348,7 +1360,7 @@ EOF
 </tr>
 </tbody>
 </table></div>
-<p>reflection 洞察在 episode 之后单独生成，常常比 facts / summary 晚几分钟才出现；S6 刚跑完时 <code>/episodes/alice</code> 下可能只有 episode，过几分钟再列一次即可。记录的措辞和条数取决于 chat 模型，不作为判定条件。worker 日志里每次模型调用有一行 <code>llm usage model=&lt;chat-model&gt; input_tokens=… output_tokens=…</code>（查法见 <a href="deploy.html#ops">部署手册 · 日志</a>）。</p>
+<p>reflection 洞察在 episode 之后单独生成，常常比 facts / summary 晚几分钟才出现；S6 刚跑完时 <code>/episodes/alice</code> 下可能只有 episode，过几分钟再列一次即可。记录的措辞和条数取决于 chat 模型，不作为判定条件。worker 日志里每次模型调用有一行 <code>llm usage model=&lt;chat-model&gt; prompt=… completion=…</code>（查法见 <a href="deploy.html#ops">部署手册 · 日志</a>）。</p>
 <h3 id="s7">S7. 会话 2：新会话召回（检查 ③）</h3>
 <p><strong>目的</strong>：新 session 没有短期历史，验证 agent 靠长期记忆认出客户、按偏好回复并直接处理退款。</p>
 <p><strong>命令</strong>（本机；<code>&lt;runtime-id&gt;</code> 是 S3 的 Runtime ID）：</p>

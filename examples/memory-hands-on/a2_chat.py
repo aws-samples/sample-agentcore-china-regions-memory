@@ -3,7 +3,9 @@
     python a2_chat.py --actor alice --session demo-session-001 "我是客户 C-1001，以后请用中文、要点式简短回复"
     python a2_chat.py --actor alice --session demo-session-001            # interactive (empty line to quit)
 
-Prints, for every turn, the long-term memory the session manager injected (the <user_context> block).
+Prints, for every turn, how many long-term records the session manager injected; add --show-memory to print
+the injected <user_context> block itself. That block and the agent's answers contain end-user data (synthetic in
+this demo): do not send this output to shared logs.
 """
 
 import argparse
@@ -47,10 +49,14 @@ def injected_context(agent: Agent) -> str | None:
     return None
 
 
-def turn(agent: Agent, prompt: str) -> None:
+def turn(agent: Agent, prompt: str, show_memory: bool) -> None:
     result = agent(prompt)
     ctx = injected_context(agent)
-    print(f"\n[long-term memory injected] {ctx or '(none)'}")
+    if show_memory:
+        print(f"\n[long-term memory injected] {ctx or '(none)'}")
+    else:
+        lines = [ln for ln in (ctx or "").splitlines() if ln.strip() and not ln.strip().startswith("<")]
+        print(f"\n[long-term memory injected] {len(lines)} line(s); --show-memory prints them")
     print(f"\nuser: {prompt}\nagent: {str(result).strip()}\n")
 
 
@@ -58,15 +64,16 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--actor", default="alice")
     p.add_argument("--session", required=True, help="session id (any string; Runtime requires >= 33 chars)")
+    p.add_argument("--show-memory", action="store_true", help="print the injected long-term memory (end-user data)")
     p.add_argument("prompt", nargs="*")
     args = p.parse_args()
     agent = build_agent(args.actor, args.session)
     print(f"restored {len(agent.messages)} message(s) from short-term memory for session {args.session}")
     if args.prompt:
-        turn(agent, " ".join(args.prompt))
+        turn(agent, " ".join(args.prompt), args.show_memory)
         return
     while prompt := input("you> ").strip():
-        turn(agent, prompt)
+        turn(agent, prompt, args.show_memory)
 
 
 if __name__ == "__main__":

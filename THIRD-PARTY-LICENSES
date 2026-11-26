@@ -31,6 +31,6 @@ Infrastructure (infra)
 Code adapted from other projects
   examples/memory-cs-agent/customer_service_tools.py and examples/memory-hands-on/customer_service_tools.py are
   copied from aws-samples/sample-strands-agents-hands-on-workshop (samples/shared/customer_service_tools.py),
-  licensed under MIT-0.
+  licensed under MIT-0. Modified: the sample e-mail addresses use the reserved example.com domain.
 
 The full resolved dependency sets, with versions, are in the lock files listed above.

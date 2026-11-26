@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { App, Tags } from 'aws-cdk-lib';
+import { App, Aspects, Tags } from 'aws-cdk-lib';
+import { AwsSolutionsChecks } from 'cdk-nag';
 import { BuildStack } from '../lib/build-stack';
 import { loadConfig } from '../lib/config';
 import { FoundationStack } from '../lib/foundation-stack';
@@ -17,3 +18,5 @@ const foundation = new FoundationStack(app, name('foundation'), { env, config: c
 if (cfg.enableMemory) new MemoryStack(app, name('memory'), { env, config: cfg, foundation });
 
 Tags.of(app).add('project', cfg.prefix);
+// cdk_nag AWS Solutions checks run on every synth; unsuppressed findings fail it. Suppressions carry their reason in the stack code.
+Aspects.of(app).add(new AwsSolutionsChecks({ verbose: true }));
