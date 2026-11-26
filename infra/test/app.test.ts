@@ -72,8 +72,11 @@ test('memoryCollection sets MEM0_COLLECTION', () => {
   expect(json).toMatch(/records_v2/);
 });
 
-test('cdk_nag AWS Solutions checks report no unsuppressed errors or warnings', () => {
-  const app = new App({ context: { llmProvider: 'openai', llmModel: 'chat', embeddingProvider: 'openai', embeddingModel: 'emb', memoryAcceptanceHost: 'true' } });
+test.each([
+  ['HTTP', {}],
+  ['HTTPS', { memoryCertificateArn: 'arn:aws-cn:acm:cn-northwest-1:111111111111:certificate/00000000-0000-0000-0000-000000000000', memoryDomainName: 'memory.example.internal' }],
+])('cdk_nag AWS Solutions checks report no unsuppressed errors or warnings (%s)', (_name, extra) => {
+  const app = new App({ context: { llmProvider: 'openai', llmModel: 'chat', embeddingProvider: 'openai', embeddingModel: 'emb', memoryAcceptanceHost: 'true', ...extra } });
   const config = loadConfig(app.node);
   const foundation = new FoundationStack(app, 'nf', { env, config });
   const all = [new BuildStack(app, 'nb', { env, config }), foundation, new MemoryStack(app, 'nm', { env, config, foundation })];
@@ -84,4 +87,21 @@ test('cdk_nag AWS Solutions checks report no unsuppressed errors or warnings', (
     const found = [...a.findError('*', Match.stringLikeRegexp('AwsSolutions-.*')), ...a.findWarning('*', Match.stringLikeRegexp('AwsSolutions-.*'))];
     expect(found.map((f) => `${f.id}: ${String(f.entry.data).split('\n')[0]}`)).toEqual([]);
   }
+});
+
+
+test('memory ALB serves HTTPS only when a certificate and domain are given', () => {
+  const cert = 'arn:aws-cn:acm:cn-northwest-1:111111111111:certificate/00000000-0000-0000-0000-000000000000';
+  const { memory } = synth({ memoryCertificateArn: cert, memoryDomainName: 'memory.example.internal' });
+  const t = Template.fromStack(memory);
+  t.resourceCountIs('AWS::ElasticLoadBalancingV2::Listener', 1);
+  t.hasResourceProperties('AWS::ElasticLoadBalancingV2::Listener', {
+    Port: 443, Protocol: 'HTTPS', Certificates: [{ CertificateArn: cert }], SslPolicy: Match.stringLikeRegexp('TLS'),
+  });
+  t.hasResourceProperties('AWS::Route53::HostedZone', { Name: 'memory.example.internal.' });
+  t.hasOutput('MemoryEndpoint', { Value: 'https://memory.example.internal' });
+  const ports = Object.values(t.findResources('AWS::EC2::SecurityGroup'))
+    .flatMap((r: any) => r.Properties.SecurityGroupIngress ?? []).map((i: any) => i.FromPort);
+  expect(ports).not.toContain(80);
+  expect(() => synth({ memoryCertificateArn: cert })).toThrow(/set together/);
 });

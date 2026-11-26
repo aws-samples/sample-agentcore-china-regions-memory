@@ -3,7 +3,10 @@ import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as elbv2 from 'aws-cdk-lib/aws-elasticloadbalancingv2';
 import * as iam from 'aws-cdk-lib/aws-iam';
+import * as acm from 'aws-cdk-lib/aws-certificatemanager';
 import * as logs from 'aws-cdk-lib/aws-logs';
+import * as route53 from 'aws-cdk-lib/aws-route53';
+import * as route53Targets from 'aws-cdk-lib/aws-route53-targets';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { NagSuppressions } from 'cdk-nag';
 import { Construct } from 'constructs';
@@ -103,7 +106,12 @@ export class MemoryStack extends Stack {
 
     // Internal only: AgentCore Runtime in VPC mode (or any in-VPC caller) reaches it privately.
     const albSg = new ec2.SecurityGroup(this, 'AlbSg', { vpc: foundation.vpc });
-    albSg.addIngressRule(ec2.Peer.ipv4(foundation.vpc.vpcCidrBlock), ec2.Port.tcp(80), 'in-VPC callers');
+    // HTTPS when a certificate is given (recommended); otherwise plain HTTP inside the VPC (non-production default).
+    const https = Boolean(cfg.memoryCertificateArn);
+    if (https !== Boolean(cfg.memoryDomainName)) {
+      throw new Error('memoryCertificateArn and memoryDomainName must be set together (HTTPS listener)');
+    }
+    albSg.addIngressRule(ec2.Peer.ipv4(foundation.vpc.vpcCidrBlock), ec2.Port.tcp(https ? 443 : 80), 'in-VPC callers');
     const alb = new elbv2.ApplicationLoadBalancer(this, 'Alb', {
       vpc: foundation.vpc,
       internetFacing: false,
@@ -128,12 +136,26 @@ export class MemoryStack extends Stack {
       { id: 'AwsSolutions-EC23', reason: 'Ingress is limited to the VPC CIDR (resolved at deploy time), not 0.0.0.0/0.' },
     ]);
     // open: false keeps CDK from adding a 0.0.0.0/0 ingress rule; only the VPC CIDR rule above applies.
-    // NON-PRODUCTION DEFAULT: plain HTTP inside the VPC. Memory content and the presigned STS identity header are not
-    // encrypted in transit. For production, add an HTTPS (443) listener with a certificate imported into ACM or issued
-    // by AWS Private CA, remove this listener, and use the https endpoint (see docs/guidance.html).
-    const listener = alb.addListener('Http', { port: 80, open: false });
-    Annotations.of(listener).addWarningV2('agentcore-cn:alb-http',
-      'Memory ALB listens on plain HTTP inside the VPC (non-production default). Add an HTTPS listener for production.');
+    let listener: elbv2.ApplicationListener;
+    if (https) {
+      // TLS terminates at the ALB (TLS 1.2+ policy); the ALB-to-task hop stays inside the task security group.
+      listener = alb.addListener('Https', {
+        port: 443,
+        open: false,
+        certificates: [acm.Certificate.fromCertificateArn(this, 'Certificate', cfg.memoryCertificateArn!)],
+        sslPolicy: elbv2.SslPolicy.RECOMMENDED_TLS,
+      });
+      // Private hosted zone so in-VPC callers resolve the certificate's name to the internal ALB.
+      const zone = new route53.PrivateHostedZone(this, 'Zone', { zoneName: cfg.memoryDomainName!, vpc: foundation.vpc });
+      new route53.ARecord(this, 'Alias', { zone, target: route53.RecordTarget.fromAlias(new route53Targets.LoadBalancerTarget(alb)) });
+    } else {
+      // NON-PRODUCTION DEFAULT: plain HTTP inside the VPC. Memory content and the presigned STS identity header are not
+      // encrypted in transit. For production deploy with -c memoryCertificateArn=... -c memoryDomainName=...
+      // (docs/deploy.html).
+      listener = alb.addListener('Http', { port: 80, open: false });
+      Annotations.of(listener).addWarningV2('agentcore-cn:alb-http',
+        'Memory ALB listens on plain HTTP inside the VPC (non-production only). For production pass -c memoryCertificateArn=... -c memoryDomainName=... (HTTPS).');
+    }
     listener.addTargets('Api', {
       port: 8080,
       protocol: elbv2.ApplicationProtocol.HTTP,
@@ -143,7 +165,7 @@ export class MemoryStack extends Stack {
     });
     sg.addIngressRule(albSg, ec2.Port.tcp(8080), 'from ALB');
 
-    this.endpoint = `http://${alb.loadBalancerDnsName}`;
+    this.endpoint = https ? `https://${cfg.memoryDomainName}` : `http://${alb.loadBalancerDnsName}`;
     new CfnOutput(this, 'MemoryEndpoint', {
       value: this.endpoint,
       description: 'Set as AGENTCORE_CN_MEMORY_ENDPOINT on the AgentCore Runtime',

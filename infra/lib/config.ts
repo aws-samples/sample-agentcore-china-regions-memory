@@ -39,6 +39,10 @@ export interface AppConfig {
   embeddingModel?: string;
   embeddingDims: number;
   memoryAllowedPrincipals?: string;
+  /** ACM certificate ARN (imported, or issued by AWS Private CA) for an HTTPS listener on the Memory ALB. */
+  memoryCertificateArn?: string;
+  /** Domain name in that certificate; the stack creates a private hosted zone record pointing it at the ALB. */
+  memoryDomainName?: string;
   /** Optional in-VPC host (SSM Session Manager only, no inbound ports) for running the Memory acceptance scripts. */
   memoryAcceptanceHost: boolean;
   /** mem0 collection (pgvector table) for long-term records; change it together with the embedding model / dims. */
@@ -78,6 +82,8 @@ export function loadConfig(node: Node): AppConfig {
     embeddingModel: ctx(node, 'embeddingModel'),
     embeddingDims: Number(ctx(node, 'embeddingDims') ?? 1024),
     memoryAllowedPrincipals: ctx(node, 'memoryAllowedPrincipals'),
+    memoryCertificateArn: ctx(node, 'memoryCertificateArn'),
+    memoryDomainName: ctx(node, 'memoryDomainName'),
     memoryAcceptanceHost: bool(ctx(node, 'memoryAcceptanceHost'), false),
     memoryCollection: ctx(node, 'memoryCollection'),
     enableMemory: bool(ctx(node, 'enableMemory'), true),

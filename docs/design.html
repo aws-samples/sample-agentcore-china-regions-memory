@@ -246,8 +246,9 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <a class="sub" href="#第三轮2026-11-13客服-agent">11.3 第三轮（2026-11-13）：客服 agent</a>
 <a class="sub" href="#第四轮2026-11-14ingestdata">11.4 第四轮（2026-11-14）：IngestData</a>
 <a class="sub" href="#第五轮2026-11-16按部署手册全新部署cn-north-1">11.5 第五轮（2026-11-16）：按部署手册全新部署（cn-north-1）</a>
-<a class="sub" href="#实测中发现并已修复的问题">11.6 实测中发现并已修复的问题</a>
-<a class="sub" href="#尚未覆盖">11.7 尚未覆盖</a>
+<a class="sub" href="#第六轮2026-11-26安全加固后回归cn-northwest-1">11.6 第六轮（2026-11-26）：安全加固后回归（cn-northwest-1）</a>
+<a class="sub" href="#实测中发现并已修复的问题">11.7 实测中发现并已修复的问题</a>
+<a class="sub" href="#尚未覆盖">11.8 尚未覆盖</a>
 </nav>
 <main>
 <p>本文写给要评审或扩展代码的架构师、工程师。怎么部署、怎么验收见 <a href="deploy.html">部署手册</a>；怎么在 Strands / boto3 里接入、API 清单和示例 agent 见 <a href="guidance.html">开发指南</a>。</p>
@@ -302,9 +303,15 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <li>Runtime 设环境变量 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code>，网络改为 VPC 模式（这是配置，不涉及代码）；</li>
 <li>原来用 Bedrock 模型的，把模型加载换成 OpenAI 兼容端点。</li>
 </ul>
-<p>已实测可以原样使用：bedrock-agentcore <code>MemoryClient</code>、Strands <code>AgentCoreMemorySessionManager</code>、boto3。完整定义和五项验证见 <a href="guidance.html#standard">开发指南 · 评判标准</a>。
-- <strong>中国区上线原生 Memory 后，切回去几乎不用改</strong>：卸掉 <code>agentcore-cn</code>、删掉环境变量，调用就回到原生端点，agent 代码不变。已有的记录可以用同一套 API 迁移过去（ListMemoryRecords → BatchCreateMemoryRecords，见 <a href="#migration">迁移路径</a>）。
-- <strong>文档和示例可以直接复用</strong>：AWS 官方的 Memory 文档、示例和开源 agent 代码都能拿来用，团队不需要学新接口。</p>
+<p>已实测可以原样使用：bedrock-agentcore <code>MemoryClient</code>、Strands <code>AgentCoreMemorySessionManager</code>、boto3。完整定义和五项验证见 <a href="guidance.html#standard">开发指南 · 评判标准</a>。</p>
+<ul>
+<li>
+<p><strong>中国区上线原生 Memory 后，切回去几乎不用改</strong>：卸掉 <code>agentcore-cn</code>、删掉环境变量，调用就回到原生端点，agent 代码不变。已有的记录可以用同一套 API 迁移过去（ListMemoryRecords → BatchCreateMemoryRecords，见 <a href="#migration">迁移路径</a>）。</p>
+</li>
+<li>
+<p><strong>文档和示例可以直接复用</strong>：AWS 官方的 Memory 文档、示例和开源 agent 代码都能拿来用，团队不需要学新接口。</p>
+</li>
+</ul>
 <h4 id="2-不影响其他-agentcore-组件">2. 不影响其他 AgentCore 组件</h4>
 <ul>
 <li><strong>按操作名路由</strong>：<code>agentcore-cn</code> 挂在 botocore 发请求前的钩子上，只改写这 21 个 Memory 操作的目标地址。Runtime、Gateway、Identity、Code Interpreter、Browser 的调用照常发往中国区原生端点。</li>
@@ -446,7 +453,7 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <text x="165" y="344" text-anchor="middle" font-size="11" fill="#5b6778">按操作名路由 + 身份头</text>
 <rect x="330" y="290" width="150" height="70" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
 <text x="405" y="316" text-anchor="middle" font-weight="700">内网 ALB</text>
-<text x="405" y="335" text-anchor="middle" font-size="12" fill="#334155">HTTP :80 · /ping</text>
+<text x="405" y="335" text-anchor="middle" font-size="12" fill="#334155">HTTPS :443（或 HTTP :80）· /ping</text>
 <text x="405" y="351" text-anchor="middle" font-size="11" fill="#5b6778">仅放行 VPC CIDR</text>
 <rect x="520" y="200" width="260" height="230" rx="10" fill="none" stroke="#16a34a" stroke-dasharray="4 3"/>
 <text x="650" y="220" text-anchor="middle" fill="#166534" font-size="12" font-weight="600">ECS 集群（Fargate）</text>
@@ -535,8 +542,8 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <tr>
 <td>内网 ALB</td>
 <td>同上</td>
-<td><code>internetFacing: false</code>，监听 HTTP 80（非生产默认，见<a href="#security">已知风险</a>），<code>/ping</code> 每 15 秒做一次健康检查，安全组只放行 VPC CIDR，访问日志写入 S3</td>
-<td>输出 <code>MemoryEndpoint = http://&lt;ALB DNS&gt;</code></td>
+<td><code>internetFacing: false</code>；传 <code>memoryCertificateArn</code> + <code>memoryDomainName</code> 时监听 HTTPS 443（TLS 1.2+）并建私有托管区，不传时监听 HTTP 80（仅验证，见<a href="#security">已知风险</a>）；<code>/ping</code> 每 15 秒做一次健康检查，安全组只放行 VPC CIDR，访问日志写入 S3</td>
+<td>输出 <code>MemoryEndpoint = https://&lt;memory-domain&gt;</code>（HTTP 时为 <code>http://&lt;ALB DNS&gt;</code>）</td>
 </tr>
 <tr>
 <td>验收主机（可选）</td>
@@ -1281,7 +1288,7 @@ RETURNING *
 </tr>
 <tr>
 <td>网络</td>
-<td>内网 ALB HTTP 80；Runtime <strong>必须</strong>使用 VPC 网络模式（见下文<a href="#network">网络接入</a>）</td>
+<td>内网 ALB，HTTPS 443（不配证书时 HTTP 80，仅验证）；Runtime <strong>必须</strong>使用 VPC 网络模式（见下文<a href="#network">网络接入</a>）</td>
 </tr>
 <tr>
 <td>存储 / 加密</td>
@@ -1334,7 +1341,7 @@ RETURNING *
 </tbody>
 </table></div>
 <h3 id="network">网络接入：Runtime 必须用 VPC 模式</h3>
-<p>本方案的 Memory 服务挂在<strong>内网 ALB</strong> 后面，地址是 VPC 私有地址，PUBLIC 模式的 Runtime 访问不到，所以 Runtime 必须改为 VPC 网络模式（私有子网，安全组允许访问 ALB 的 80 端口）。可选的接入方式：</p>
+<p>本方案的 Memory 服务挂在<strong>内网 ALB</strong> 后面，地址是 VPC 私有地址，PUBLIC 模式的 Runtime 访问不到，所以 Runtime 必须改为 VPC 网络模式（私有子网，安全组允许访问 ALB 的 443 端口，HTTP 验证部署时为 80）。可选的接入方式：</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -1352,7 +1359,7 @@ RETURNING *
 <tr>
 <td>(b) 面向公网的 ALB</td>
 <td>把 ALB 改成 internet-facing，Runtime 保持 PUBLIC 模式</td>
-<td><strong>不推荐</strong>：当前是明文 HTTP，Memory 内容和身份头会经过公网，截获的预签名 URL 可在约 20 分钟内被重放（见<a href="#security">安全</a>）；真要这样做至少要加 HTTPS、WAF 和来源限制</td>
+<td><strong>不推荐</strong>：Memory 内容和身份头会经过公网（不配证书时还是明文），截获的预签名 URL 可在约 20 分钟内被重放（见<a href="#security">安全</a>）；真要这样做至少要加 HTTPS、WAF 和来源限制</td>
 </tr>
 <tr>
 <td>(c) API Gateway（IAM / SigV4 认证）+ VPC Link → 内网 ALB</td>
@@ -1681,7 +1688,7 @@ RETURNING *
 <tr>
 <td><code>modelSecretName</code></td>
 <td><code>agentcore-cn/model</code></td>
-<td>模型凭证 secret；CDK 只引用所选提供方需要的键</td>
+<td>模型凭证 secret；CDK 引用其中的 <code>LLM_API_KEY</code> 和 <code>EMBEDDING_API_KEY</code> 两个键（缺一个任务起不来）</td>
 </tr>
 <tr>
 <td><code>llmProvider</code> / <code>llmBaseUrl</code> / <code>llmModel</code></td>
@@ -1699,6 +1706,11 @@ RETURNING *
 <td>映射到 <code>MEMORY_ALLOWED_PRINCIPALS</code></td>
 </tr>
 <tr>
+<td><code>memoryCertificateArn</code> / <code>memoryDomainName</code></td>
+<td>空 / 空</td>
+<td>两个一起设置：ALB 只监听 HTTPS 443（TLS 1.2+），为该域名建私有托管区，<code>MemoryEndpoint</code> 为 <code>https://&lt;域名&gt;</code>；只设一个时 synth 报错；都不设时为 HTTP 80（仅验证，synth 有警告）</td>
+</tr>
+<tr>
 <td><code>memoryAcceptanceHost</code></td>
 <td><code>false</code></td>
 <td>在私有子网中建一台只能通过 SSM 登录的验收主机</td>
@@ -1711,7 +1723,7 @@ RETURNING *
 <tr>
 <td><code>enableMemory</code></td>
 <td><code>true</code></td>
-<td><code>-c enableMemory=false</code> 时跳过 memory 栈（不部署 api / worker / ALB）</td>
+<td><code>-c enableMemory=false</code> 时跳过 memory 栈和 Aurora 集群，只部署 build 栈和 VPC / ECS 集群</td>
 </tr>
 </tbody>
 </table></div>
@@ -1723,7 +1735,7 @@ RETURNING *
 <p>CDK 的默认值 <code>arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/*</code> 放行本账号<strong>任意</strong> assumed-role，包括 CodeBuild、验收主机等角色。生产环境应设为具体的 Runtime 执行角色：<code>-c memoryAllowedPrincipals=arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/&lt;RuntimeRole&gt;/*</code>，并且分区要写死为 <code>aws-cn</code>（<code>auth.py</code> 的主机正则也接受 global STS）。</p>
 </div>
 <h3 id="基础设施检查cdk_nag">基础设施检查（cdk_nag）</h3>
-<p><code>infra/bin/app.ts</code> 在每次 synth 时运行 <a href="https://github.com/cdklabs/cdk-nag">cdk_nag</a> 的 AWS Solutions 规则，未处理的问题会让 synth 失败（<code>infra/test/app.test.ts</code> 也做同样的检查）。已修复的项：VPC flow log、ALB 访问日志、源码桶的访问日志、CodeBuild 使用客户托管 KMS 密钥、Aurora 启用 IAM 数据库认证。以下几项在代码里逐条压制并写明原因：</p>
+<p><code>infra/bin/app.ts</code> 在每次 synth 时运行 <a href="https://github.com/cdklabs/cdk-nag">cdk_nag</a> 的 AWS Solutions 规则，未处理的 error 会让 synth 失败；<code>infra/test/app.test.ts</code> 对 HTTP 和 HTTPS 两种配置检查，error 和 warning 都必须为 0。已修复的项：VPC flow log、ALB 访问日志、源码桶的访问日志、CodeBuild 使用客户托管 KMS 密钥、Aurora 启用 IAM 数据库认证。以下几项在代码里逐条压制并写明原因：</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -1759,6 +1771,11 @@ RETURNING *
 <td>入站只放行 VPC CIDR（部署时解析），cdk_nag 无法静态判断</td>
 </tr>
 <tr>
+<td>RDS10</td>
+<td>Aurora（仅 <code>testMode</code>）</td>
+<td>一次性测试部署关闭删除保护以便删栈；默认部署保持开启</td>
+</tr>
+<tr>
 <td>IAM4 / EC28 / EC29</td>
 <td>可选的验收主机</td>
 <td>SSM 托管策略是会话管理的最小集；主机是临时的，验收完删除</td>
@@ -1776,14 +1793,14 @@ RETURNING *
 </thead>
 <tbody>
 <tr>
-<td>ALB 是明文 HTTP</td>
-<td>CDK 默认在内网 ALB 上监听 HTTP 80。VPC 内能抓包的人可以看到 Memory 内容和身份头</td>
-<td>默认配置只适合非生产验证。流量不出 VPC，ALB 安全组只放行 VPC CIDR；<strong>生产环境必须</strong>给 ALB 加 HTTPS 443 监听（中国区导入证书到 ACM 或用 AWS Private CA）、删除 HTTP 80，并把 endpoint 改为 https，步骤见 <a href="guidance.html">使用指南</a>（当前 CDK 没有这部分）</td>
+<td>不配证书时 ALB 是明文 HTTP</td>
+<td>不传 <code>memoryCertificateArn</code> / <code>memoryDomainName</code> 时，内网 ALB 监听 HTTP 80（synth 时有警告）。VPC 内能抓包的人可以看到 Memory 内容和身份头</td>
+<td>只用于验证。生产部署带证书参数，ALB 只监听 HTTPS 443，见 <a href="deploy.html#tls">部署手册 · 传输加密</a>。TLS 在 ALB 终止，ALB 到任务是任务安全组内的 HTTP 8080</td>
 </tr>
 <tr>
 <td>预签名 URL 可重放</td>
 <td>预签名 URL 在签名后 900 秒内有效（客户端复用同一个头最长 600 秒）；服务端对放行结果按请求头再缓存 300 秒，即使 URL 已过期，缓存命中仍会放行。拿到某个头的人，从签名时刻起最长约 900 + 300 秒 ≈ 20 分钟内可以冒充该调用方</td>
-<td>使用 HTTPS；缩小允许列表；不要把请求头写进日志</td>
+<td>按 HTTPS 部署（<code>memoryCertificateArn</code>）；缩小允许列表；不要把请求头写进日志</td>
 </tr>
 <tr>
 <td>没有绑定受众</td>
@@ -1875,7 +1892,7 @@ RETURNING *
 </tr>
 <tr>
 <td>Runtime</td>
-<td>改为 VPC 网络模式（私有子网，能访问 ALB 的 80 端口；原因见<a href="#network">网络接入</a>）；环境变量加 <code>AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;</code> 和新的 memory id</td>
+<td>改为 VPC 网络模式（私有子网，能访问 ALB 的 443 端口，HTTP 验证部署时为 80；原因见<a href="#network">网络接入</a>）；环境变量加 <code>AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;</code> 和新的 memory id</td>
 <td>无（只是配置）</td>
 </tr>
 <tr>
@@ -2042,7 +2059,7 @@ RETURNING *
 </tbody>
 </table></div>
 <h3 id="第五轮2026-11-16按部署手册全新部署cn-north-1">第五轮（2026-11-16）：按部署手册全新部署（cn-north-1）</h3>
-<p>从 GitHub 全新 clone 本仓库，在从未部署过的 cn-north-1（北京）按 <a href="deploy.html#quick">部署手册 · 快速部署</a> 第 1–8 步原样执行，<strong>不开 <code>testMode</code></strong>（生产默认配置：Aurora writer + reader、删除保护、api 2 副本）。模型同第三轮（OpenAI 兼容网关，<code>claude-sonnet-5.5</code> + <code>cohere-embed-v4</code> 1536 维）。</p>
+<p>从 GitHub 全新 clone 本仓库，在从未部署过的 cn-north-1（北京）按 <a href="deploy.html#quick">部署手册 · 快速部署</a> 当时的第 1–8 步原样执行（之后增加了“准备 TLS 证书”一步，现为第 1–9 步），<strong>不开 <code>testMode</code></strong>（生产默认配置：Aurora writer + reader、删除保护、api 2 副本）。模型同第三轮（OpenAI 兼容网关，<code>claude-sonnet-5.5</code> + <code>cohere-embed-v4</code> 1536 维）。</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -2060,7 +2077,7 @@ RETURNING *
 <td>✅</td>
 </tr>
 <tr>
-<td>第 6 步：<code>/ping</code> Healthy；无身份请求 403；模型端点可达</td>
+<td>当时的第 6 步（现第 7 步）：<code>/ping</code> Healthy；无身份请求 403；模型端点可达</td>
 <td>✅</td>
 </tr>
 <tr>
@@ -2078,6 +2095,62 @@ RETURNING *
 </tbody>
 </table></div>
 <p>按文档原样执行时发现并已修正的问题：IAM 命令缺 <code>--region</code>；示例的 IAM 角色名在第二个区域重名；<code>roleArn</code> 无效时 CreateAgentRuntime 返回误导性的 AccessDenied；S6 在 summary 写入前列记录；已有 CDKToolkit 会被 bootstrap 原地升级；清理后保留的快照、ECR 仓库和日志组未列出。</p>
+<h3 id="第六轮2026-11-26安全加固后回归cn-northwest-1">第六轮（2026-11-26）：安全加固后回归（cn-northwest-1）</h3>
+<p>针对开源发布前的安全扫描（Holmes、Trivy、cdk_nag）做了加固后重跑，<code>-c testMode=true</code>，复用已有 VPC；VPC flow log 另用新建 VPC 单独验证；HTTPS 监听单独部署一次验证。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>用例</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>cdk_nag：build / foundation / memory 三个栈 0 个未处理问题</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>新建 VPC 的 flow log <code>ACTIVE</code>，投递到 CloudWatch Logs</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>CodeBuild 使用客户托管 KMS 密钥构建镜像；Aurora 启用 IAM 数据库认证；ALB 访问日志写入 S3</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>按开发指南收窄后的 Runtime 执行角色（日志组、工作负载身份限定到具体 ARN）：Runtime <code>READY</code>，日志写入正常，CloudTrail 无 AccessDenied</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>五项验收（S2–S8）、IngestData</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>ListEvents 各类过滤（metadata、branch、组合、含引号的键值）和分页；ListMemoryExtractionJobs 各类过滤</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>api 日志 0 个 5xx；所有日志中没有预签名 STS URL</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>HTTPS 部署（自签证书导入 ACM，<code>memoryDomainName</code> 私有域名）：只有 443 监听，80 端口不通；私有托管区在 VPC 内解析到 ALB；TLS 1.3 协商，TLS 1.1 被拒；带 <code>--cacert</code> 时 <code>/ping</code> Healthy，不带时证书校验失败；匿名请求 403</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>HTTPS 下的 SDK：设置合并后的 <code>AWS_CA_BUNDLE</code>，Memory 控制面 / 数据面调用、hands-on 脚本正常，同一进程的 STS、Secrets Manager 调用不受影响；不设置时报 <code>CERTIFICATE_VERIFY_FAILED</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Runtime 经 HTTPS 访问 Memory（需在 agent 镜像中放入证书包）</td>
+<td>未测，见部署手册 · 传输加密</td>
+</tr>
+<tr>
+<td>删栈：ALB 日志桶在清空后又收到延迟投递的日志，删除失败（409）</td>
+<td>⚠️ 已改为日志桶始终保留，删栈后手工删除</td>
+</tr>
+</tbody>
+</table></div>
 <h3 id="实测中发现并已修复的问题">实测中发现并已修复的问题</h3>
 <div class="table-wrap"><table>
 <thead>

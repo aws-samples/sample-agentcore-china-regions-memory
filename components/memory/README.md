@@ -135,8 +135,8 @@ namespace 模板变量：`{actorId}`、`{sessionId}`、`{memoryStrategyId}`，�
 - api / worker 任务角色**不需要额外 AWS 权限**（调用方身份通过 STS 预签名 URL 校验，不需要 IAM 权限）。
 - api 需要出站访问 `sts.<region>.amazonaws.com.cn`（STS VPC endpoint 或 NAT）。
 - worker 需要出站访问 LLM / embedding 端点。
-- AgentCore Runtime 用 **VPC 网络模式**，安全组允许访问 Memory 内网 ALB 的 80 端口（HTTP）。
-- Runtime 环境变量加 `AGENTCORE_CN_MEMORY_ENDPOINT=http://<internal-alb-dns>`，依赖里加 `agentcore-cn`。
+- AgentCore Runtime 用 **VPC 网络模式**，安全组允许访问 Memory 内网 ALB 的 443 端口（HTTPS，推荐）；未配证书的验证部署为 80。
+- Runtime 环境变量加 `AGENTCORE_CN_MEMORY_ENDPOINT=<MemoryEndpoint>`（HTTPS 部署时为 `https://<memory-domain>`，见部署手册的“传输加密”一节），依赖里加 `agentcore-cn`。
 
 ## 本地开发
 

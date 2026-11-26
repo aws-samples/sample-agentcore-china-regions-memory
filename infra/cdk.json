@@ -31,6 +31,8 @@
     "embeddingModel": "",
     "embeddingDims": 1024,
     "memoryAllowedPrincipals": "",
+    "memoryCertificateArn": "",
+    "memoryDomainName": "",
     "enableMemory": true,
     "@aws-cdk/aws-iam:minimizePolicies": true,
     "@aws-cdk/core:target-partitions": [

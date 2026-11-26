@@ -113,14 +113,14 @@ Clone the repository with git (or ship it with its `.git` directory): `scripts/b
 ## Local tests (no AWS needed)
 
 ```bash
-cd components/memory && pip install -e ../../sdk -e '.[test]' && pytest -q   # embedded PostgreSQL + pgvector
-cd sdk && pip install -e '.[test]' && pytest -q
+(cd components/memory && pip install -e ../../sdk -e '.[test]' && pytest -q)   # embedded PostgreSQL + pgvector
+(cd sdk && pip install -e '.[test]' && pytest -q)
 cd infra && npm ci && npm test
 ```
 
 ## Security
 
-The default deployment is meant for non-production evaluation. The internal ALB serves **plain HTTP inside the VPC**: memory content and the presigned STS identity header are not encrypted in transit between the caller and the ALB. For production, add an HTTPS (443) listener with a certificate imported into ACM or issued by AWS Private CA, remove the HTTP listener, and point `AGENTCORE_CN_MEMORY_ENDPOINT` at the https URL. The steps are in [docs/guidance.html](docs/guidance.html). Keep the allow list of caller role ARNs as small as possible, and do not log request headers.
+Deploy the internal ALB with TLS: pass `-c memoryCertificateArn=<ACM certificate> -c memoryDomainName=<name in the certificate>` and the stack creates an HTTPS (443) listener only, plus a private hosted zone for the name; `AGENTCORE_CN_MEMORY_ENDPOINT` is then `https://<name>`. In the China Regions the certificate is imported into ACM or issued by AWS Private CA; callers trust a private CA through `AWS_CA_BUNDLE`. See [docs/deploy.html](docs/deploy.html#tls). Without these two settings the ALB serves **plain HTTP inside the VPC** (memory content and the presigned STS identity header unencrypted) and synth warns: use that only for evaluation. Keep the allow list of caller role ARNs as small as possible, and do not log request headers.
 
 See [CONTRIBUTING](CONTRIBUTING.md#security-issue-notifications) for more information.
 

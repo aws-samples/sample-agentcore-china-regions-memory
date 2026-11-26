@@ -22,7 +22,7 @@ Strands `AgentCoreMemorySessionManager`、直接调用 boto3。其他基于 boto
 
 ```bash
 pip install <repo>/sdk              # 尚未发布到 PyPI：从源码安装，或把 sdk/ 构建成 wheel 放进 agent 镜像
-export AGENTCORE_CN_MEMORY_ENDPOINT=http://memory.internal.example:8080
+export AGENTCORE_CN_MEMORY_ENDPOINT=https://memory.agentcore.internal   # the MemoryEndpoint stack output
 ```
 
 包里带了一个 `agentcore_cn.pth`，Python 启动时自动执行：**设置了 `AGENTCORE_CN_MEMORY_ENDPOINT` 才启用**，未设置则什么都不做。

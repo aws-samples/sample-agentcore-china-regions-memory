@@ -202,19 +202,20 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <a class="chap" href="#quick"><i>1</i>快速部署</a>
 <a class="sub" href="#准备">1.1 准备</a>
 <a class="sub" href="#步骤">1.2 步骤</a>
-<a class="chap" href="#params"><i>2</i>参数说明</a>
-<a class="chap" href="#model"><i>3</i>模型端点</a>
-<a class="chap" href="#vpc"><i>4</i>VPC 与网络</a>
-<a class="chap" href="#allowlist"><i>5</i>调用方允许列表</a>
-<a class="chap" href="#runtime"><i>6</i>Runtime 接入要点</a>
-<a class="chap" href="#local"><i>7</i>在本机调用 Memory API（可选）</a>
-<a class="chap" href="#acceptance"><i>8</i>验收</a>
-<a class="chap" href="#ops"><i>9</i>运维与排障</a>
-<a class="sub" href="#日志">9.1 日志</a>
-<a class="sub" href="#常见问题">9.2 常见问题</a>
-<a class="chap" href="#upgrade"><i>10</i>更新镜像与模型</a>
-<a class="chap" href="#cleanup"><i>11</i>清理</a>
-<a class="chap" href="#cost"><i>12</i>成本构成</a>
+<a class="chap" href="#tls"><i>2</i>传输加密</a>
+<a class="chap" href="#params"><i>3</i>参数说明</a>
+<a class="chap" href="#model"><i>4</i>模型端点</a>
+<a class="chap" href="#vpc"><i>5</i>VPC 与网络</a>
+<a class="chap" href="#allowlist"><i>6</i>调用方允许列表</a>
+<a class="chap" href="#runtime"><i>7</i>Runtime 接入要点</a>
+<a class="chap" href="#local"><i>8</i>在本机调用 Memory API（可选）</a>
+<a class="chap" href="#acceptance"><i>9</i>验收</a>
+<a class="chap" href="#ops"><i>10</i>运维与排障</a>
+<a class="sub" href="#日志">10.1 日志</a>
+<a class="sub" href="#常见问题">10.2 常见问题</a>
+<a class="chap" href="#upgrade"><i>11</i>更新镜像与模型</a>
+<a class="chap" href="#cleanup"><i>12</i>清理</a>
+<a class="chap" href="#cost"><i>13</i>成本构成</a>
 </nav>
 <main>
 <p>第一次部署只看 <a href="#quick">快速部署</a> 一节即可，后面各节是参数、验证、排障等参考。架构和限制见 <a href="design.html">设计说明</a>，agent 怎么接入见 <a href="guidance.html">开发指南</a>。</p>
@@ -241,7 +242,7 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <text x="365" y="154" text-anchor="middle" font-size="12">agent + agentcore-cn</text>
 <rect x="490" y="105" width="120" height="60" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
 <text x="550" y="131" text-anchor="middle" font-weight="700">内网 ALB</text>
-<text x="550" y="150" text-anchor="middle" font-size="12">HTTP :80</text>
+<text x="550" y="150" text-anchor="middle" font-size="12">HTTPS :443（或 HTTP :80）</text>
 <rect x="650" y="86" width="150" height="44" rx="8" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
 <text x="725" y="113" text-anchor="middle" font-weight="600">api（Fargate）</text>
 <rect x="650" y="142" width="150" height="44" rx="8" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
@@ -283,7 +284,7 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 </tr>
 <tr>
 <td>账号</td>
-<td>中国区账号；profile 有 CloudFormation、IAM、EC2、ECS、RDS、ECR、CodeBuild、Secrets Manager、SSM 权限</td>
+<td>中国区账号；profile 有 CloudFormation、IAM、EC2、ECS、RDS、ECR、CodeBuild、Elastic Load Balancing、S3、KMS、CloudWatch Logs、Secrets Manager、SSM 权限；HTTPS 部署还要 ACM 和 Route 53</td>
 </tr>
 <tr>
 <td>本机工具</td>
@@ -317,13 +318,16 @@ cd ..
 AWS_PROFILE=&lt;cn-profile&gt; AWS_REGION=cn-northwest-1 scripts/build-images.sh v1
 </code></pre></div>
 <p>脚本构建 Memory 服务镜像和验收用的客服 agent 镜像，全部 <code>SUCCEEDED</code> 才算成功；失败时会打印 CodeBuild 日志末尾。以后每次构建都换一个新 tag（<code>v2</code>、<code>v3</code>……），原因见 <a href="#upgrade">更新</a>。</p>
-<p><strong>4. 部署 VPC、Aurora 和 Memory 服务</strong></p>
+<p><strong>4. 准备 TLS 证书</strong></p>
+<p>Memory 内容（对话、长期记录）和身份头 <code>X-AgentCore-CN-Identity</code>（预签名 STS URL，约 20 分钟内可被重放）都经过调用方到 ALB 这一跳，所以生产环境要按 HTTPS 部署：给一张 ACM 证书和证书里的域名，栈会建 443 监听（TLS 1.2+ 策略）和一个只在本 VPC 内生效的 Route 53 私有托管区，把域名解析到 ALB。证书的准备方式见 <a href="#tls">传输加密</a>；只是快速验证时可以跳过这一步，服务会以 HTTP 80 部署。</p>
+<p><strong>5. 部署 VPC、Aurora 和 Memory 服务</strong></p>
 <p>把参数放进一个数组，<strong>以后每次 <code>cdk deploy</code> 都传同一份</strong>（漏掉的参数会回到默认值）：</p>
 <div class="codeblock"><pre><code class="language-bash">cd infra
 CTX=(
   -c imageTag=v1
   -c llmProvider=openai -c llmBaseUrl=&lt;模型端点&gt; -c llmModel=&lt;chat-model&gt;
   -c embeddingProvider=openai -c embeddingModel=&lt;embedding-model&gt; -c embeddingDims=&lt;dims&gt;
+  -c memoryCertificateArn=&lt;certificate-arn&gt; -c memoryDomainName=&lt;memory-domain&gt;   # 第 4 步；不传则为 HTTP（仅验证）
   -c memoryAcceptanceHost=true
 )
 AWS_REGION=cn-northwest-1 npx cdk deploy agentcore-cn-foundation agentcore-cn-memory \
@@ -331,21 +335,16 @@ AWS_REGION=cn-northwest-1 npx cdk deploy agentcore-cn-foundation agentcore-cn-me
 </code></pre></div>
 <p><code>&lt;模型端点&gt;</code> 是 OpenAI 客户端的 <code>base_url</code>（通常以 <code>/v1</code> 结尾），embedding 默认用同一个端点；<code>&lt;dims&gt;</code> 必须和 embedding 模型实际输出的维度一致。其他参数见 <a href="#params">参数说明</a>。</p>
 <p><code>cdk deploy</code> 会列出要创建的 IAM 权限和安全组规则并询问是否继续，确认后输入 <code>y</code>（非交互环境加 <code>--require-approval never</code>）。生产环境建议先用 <code>npx cdk diff agentcore-cn-foundation agentcore-cn-memory "${CTX[@]}"</code> 看一遍变更。foundation 栈（VPC、Aurora）约 15–20 分钟，memory 栈约 4 分钟。</p>
-<p><strong>5. 取得输出</strong></p>
+<p><strong>6. 取得输出</strong></p>
 <div class="codeblock"><pre><code class="language-bash">aws cloudformation describe-stacks --stack-name agentcore-cn-memory \
   --query &quot;Stacks[0].Outputs[].[OutputKey,OutputValue]&quot; --output table \
   --region cn-northwest-1 --profile &lt;cn-profile&gt;
 </code></pre></div>
-<p><code>MemoryEndpoint</code> 是内网 ALB 地址（<code>http://internal-&lt;...&gt;.elb.amazonaws.com.cn</code>），agent 的 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> 就填它；<code>AcceptanceHostId</code> 是验收主机的实例 ID。</p>
-<blockquote>
-<p><strong>传输加密（生产环境必须配置）</strong>：CDK 默认在内网 ALB 上只监听 HTTP 80，适合非生产验证。这一跳在 VPC 内是明文：Memory 内容（对话、长期记录）和身份头 <code>X-AgentCore-CN-Identity</code>（预签名 STS URL，约 20 分钟内可被重放）都不加密，VPC 内能抓包的人可以看到。生产环境请：
-1. 准备证书：中国区可以把证书导入 ACM（<code>aws acm import-certificate</code>），或用 AWS Private CA 签发私有证书；
-2. 在内网 ALB 上加 HTTPS 443 监听（TLS 策略如 <code>ELBSecurityPolicy-TLS13-1-2-2021-06</code>），删除 HTTP 80 监听，安全组改为只放行 443（CDK 代码在 <code>infra/lib/memory-stack.ts</code> 的 <code>alb.addListener</code>）；
-3. 把 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> 改为 <code>https://&lt;证书中的域名&gt;</code>（用 Route 53 私有托管区把该域名解析到 ALB）；私有 CA 签发的证书，在调用方设置 <code>AWS_CA_BUNDLE</code> 指向该 CA 证书。</p>
-</blockquote>
-<p><strong>6. 在 VPC 内验证服务</strong></p>
+<p><code>MemoryEndpoint</code> 是 Memory 服务地址（HTTPS 部署时为 <code>https://&lt;memory-domain&gt;</code>），agent 的 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> 就填它；<code>AcceptanceHostId</code> 是验收主机的实例 ID。证书不是公共 CA 签发的（Private CA 或自签）时，调用方还要信任它，见 <a href="#tls">传输加密 · 调用方信任</a>。</p>
+<p>不传 <code>memoryCertificateArn</code> / <code>memoryDomainName</code> 时，<code>MemoryEndpoint</code> 是 <code>http://internal-&lt;...&gt;.elb.amazonaws.com.cn</code>：调用方到 ALB 这一跳是明文，<strong>只适合验证，不要用于真实数据</strong>。</p>
+<p><strong>7. 在 VPC 内验证服务</strong></p>
 <div class="codeblock"><pre><code class="language-bash">aws ssm start-session --target &lt;AcceptanceHostId&gt; --region cn-northwest-1 --profile &lt;cn-profile&gt;
-# 以下在主机上执行
+# 以下在主机上执行；私有 / 自签证书时给 curl 加 --cacert &lt;ca.pem&gt;
 curl -s &lt;MemoryEndpoint&gt;/ping                                                  # {&quot;status&quot;:&quot;Healthy&quot;}
 curl -s -o /dev/null -w '%{http_code}\n' -X POST &lt;MemoryEndpoint&gt;/memories/   # 403：没有身份的请求被拒
 curl -s -o /dev/null -w '%{http_code}\n' &lt;模型端点&gt;/models                    # 200、401 或 403：网络可达
@@ -358,14 +357,60 @@ KEY=$(aws secretsmanager get-secret-value --secret-id agentcore-cn/model --regio
 curl -s -o /dev/null -w '%{http_code}\n' -H &quot;Authorization: Bearer $KEY&quot; &lt;模型端点&gt;/models   # 200
 unset KEY
 </code></pre></div>
-<p><strong>7. 接入 agent 并验收</strong></p>
+<p><strong>8. 接入 agent 并验收</strong></p>
 <p>agent 的 Runtime 要满足：VPC 网络模式、放在同一个 VPC 的私有子网、镜像里装了 <code>agentcore-cn</code>（<code>sdk/</code>）、设置环境变量 <code>AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;</code>（完整要求见 <a href="#runtime">Runtime 接入要点</a>）。然后按 <a href="guidance.html#sample">开发指南 · Sample</a> 部署客服 agent，完成 <a href="#acceptance">五项验收</a>。</p>
-<p><strong>8. 收尾</strong></p>
+<p><strong>9. 收尾</strong></p>
 <ul>
-<li>删除验收主机：<code>CTX</code> 里改成 <code>-c memoryAcceptanceHost=false</code>，重新执行第 4 步的 <code>cdk deploy</code>。</li>
+<li>删除验收主机：<code>CTX</code> 里改成 <code>-c memoryAcceptanceHost=false</code>，重新执行第 5 步的 <code>cdk deploy</code>。</li>
 <li>生产环境收紧调用方允许列表（<code>-c memoryAllowedPrincipals=...</code>，见 <a href="#allowlist">调用方允许列表</a>）。</li>
 </ul>
-<h2 id="params"><span class="num">2</span>参数说明</h2>
+<h2 id="tls"><span class="num">2</span>传输加密</h2>
+<p><strong>证书</strong>（ACM 证书必须和 Memory 栈在同一区域）。中国区 ACM 不签发公共证书，三种来源：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>来源</th>
+<th>做法</th>
+<th>调用方是否要额外信任</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>公共 CA 签发的证书（你自己的域名）</td>
+<td><code>aws acm import-certificate --certificate fileb://cert.pem --certificate-chain fileb://chain.pem --private-key fileb://key.pem</code></td>
+<td>不需要</td>
+</tr>
+<tr>
+<td>AWS Private CA</td>
+<td>用私有 CA 为 <code>&lt;memory-domain&gt;</code> 签发证书（<code>aws acm request-certificate --certificate-authority-arn ...</code>）</td>
+<td>需要信任私有 CA 的根证书</td>
+</tr>
+<tr>
+<td>自签证书（<strong>仅验证</strong>）</td>
+<td>见下方命令</td>
+<td>需要信任这张证书</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>&lt;memory-domain&gt;</code> 用你控制的域名或私有域名（例如 <code>memory.agentcore.internal</code>，<code>.internal</code> 是保留给私有网络的后缀）。栈会为它建私有托管区，不影响公网 DNS。</p>
+<div class="codeblock"><pre><code class="language-bash"># 仅验证：生成自签证书并导入 ACM，导入后立即删除私钥文件
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout key.pem -out memory-ca.pem \
+  -subj &quot;/CN=&lt;memory-domain&gt;&quot; -addext &quot;subjectAltName=DNS:&lt;memory-domain&gt;&quot;
+aws acm import-certificate --certificate fileb://memory-ca.pem --private-key fileb://key.pem \
+  --query CertificateArn --output text --region cn-northwest-1 --profile &lt;cn-profile&gt;   # &lt;certificate-arn&gt;
+rm key.pem
+</code></pre></div>
+<p><strong>调用方信任</strong>（Private CA 或自签时）：SDK 走 botocore，用 <code>AWS_CA_BUNDLE</code> 指定信任的 CA 文件。这个文件会<strong>替换</strong>默认的根证书，同一进程里调用 STS、ECR 等 AWS 服务也要用它，所以要把默认根证书和你的 CA 合在一起：</p>
+<div class="codeblock"><pre><code class="language-bash">cat &quot;$(python3 -c 'import certifi; print(certifi.where())')&quot; memory-ca.pem &gt; memory-ca-bundle.pem
+export AWS_CA_BUNDLE=$PWD/memory-ca-bundle.pem
+</code></pre></div>
+<ul>
+<li>验收主机：把 <code>memory-ca-bundle.pem</code> 传到主机上并设置 <code>AWS_CA_BUNDLE</code>；</li>
+<li>Runtime：在 agent 镜像里 <code>COPY memory-ca-bundle.pem /etc/ssl/memory-ca-bundle.pem</code>，并在 Runtime 环境变量里加 <code>AWS_CA_BUNDLE=/etc/ssl/memory-ca-bundle.pem</code>；</li>
+<li>本机通过 SSM 端口转发访问时，见 <a href="#local">在本机调用</a>。</li>
+</ul>
+<p>TLS 在 ALB 终止，ALB 到 Fargate 任务这一段是任务安全组内的 HTTP 8080（只放行 ALB 安全组）。</p>
+<h2 id="params"><span class="num">3</span>参数说明</h2>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -411,14 +456,29 @@ unset KEY
 <td><code>true</code> 时在私有子网建一台只能经 SSM 登录的 t4g.small，用于 VPC 内验证</td>
 </tr>
 <tr>
-<td><code>vpcId</code></td>
+<td><code>vpcId</code> / <code>natGateways</code></td>
 <td>可选</td>
-<td>复用现有 VPC，见 <a href="#vpc">VPC</a></td>
+<td>复用现有 VPC，见 <a href="#vpc">VPC</a>；新建 VPC 时 NAT 网关数量，默认 <code>1</code></td>
+</tr>
+<tr>
+<td><code>baseImagePython</code></td>
+<td>可选</td>
+<td>覆盖镜像的 <code>BASE_IMAGE</code> 构建参数（例如同步到中国区 ECR 的基础镜像）</td>
+</tr>
+<tr>
+<td><code>enableMemory</code></td>
+<td>可选</td>
+<td>默认 <code>true</code>；<code>false</code> 时只部署 build 栈和 VPC / ECS 集群（不建 Aurora 和 Memory 服务）</td>
 </tr>
 <tr>
 <td><code>cpuArchitecture</code></td>
 <td>可选</td>
 <td><code>ARM64</code> 更便宜；此时第 3 步要带 <code>ARCH=ARM64</code></td>
+</tr>
+<tr>
+<td><code>memoryCertificateArn</code> / <code>memoryDomainName</code></td>
+<td>生产必填</td>
+<td>一起设置：ALB 改为 HTTPS 443，并为该域名建私有托管区；不设置时为 HTTP 80，仅用于验证。见 <a href="#tls">传输加密</a></td>
 </tr>
 <tr>
 <td><code>memoryAllowedPrincipals</code></td>
@@ -447,7 +507,7 @@ unset KEY
 <div class="callout warn"><b>zsh 用户注意</b>
 <p>不要写成 <code>CTX="-c a=1 -c b=2"</code> 再 <code>npx cdk deploy $CTX</code>：zsh 默认不对变量分词，整串会变成一个参数。用上面的数组写法 <code>"${CTX[@]}"</code>（bash / zsh 通用）。</p>
 </div>
-<h2 id="model"><span class="num">3</span>模型端点</h2>
+<h2 id="model"><span class="num">4</span>模型端点</h2>
 <p>Memory 服务用两个模型：<strong>chat</strong> 模型抽取事实和偏好、生成摘要和 episode；<strong>embedding</strong> 模型做向量化和检索。</p>
 <ul>
 <li>端点必须能从 VPC 私有子网访问到：国内模型服务、客户自建的模型网关、或经代理访问 global 模型都可以。部署前从 VPC 内 <code>curl</code> 一次确认。</li>
@@ -456,7 +516,7 @@ unset KEY
 <li>端点按来源 IP 限制访问时，把 foundation 栈新建的 NAT 出口 IP 加进允许列表（新建 VPC 后用 <code>aws ec2 describe-nat-gateways --filter Name=tag:aws:cloudformation:stack-name,Values=agentcore-cn-foundation --query "NatGateways[].NatGatewayAddresses[].PublicIp" --region cn-northwest-1</code> 查）。</li>
 <li>agent 自己用的对话模型和 Memory 服务的模型分开配置，可以用同一个端点。</li>
 </ul>
-<h2 id="vpc"><span class="num">4</span>VPC 与网络</h2>
+<h2 id="vpc"><span class="num">5</span>VPC 与网络</h2>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -480,14 +540,14 @@ unset KEY
 </table></div>
 <p>AgentCore Runtime 只支持部分可用区：cn-north-1 只支持 AZ ID <code>cnn1-az1</code>、<code>cnn1-az2</code>，cn-northwest-1 三个都支持。新建 VPC 时取前两个可用区，已实测落在支持的 AZ 上；复用 VPC 时，确认 Runtime 要用的私有子网在支持的 AZ 里（<code>aws ec2 describe-subnets --query "Subnets[].[SubnetId,AvailabilityZoneId]"</code>）。</p>
 <p>内网 ALB 只放行 VPC CIDR，Memory 服务不对公网开放。</p>
-<h2 id="allowlist"><span class="num">5</span>调用方允许列表</h2>
+<h2 id="allowlist"><span class="num">6</span>调用方允许列表</h2>
 <p>服务用预签名 STS <code>GetCallerIdentity</code> 识别调用方的 IAM 身份，再按 ARN 允许列表放行（原理见 <a href="design.html#security">设计说明 · 安全</a>）。默认允许列表是本账号的任意 assumed-role：</p>
 <div class="codeblock"><pre><code class="language-text">arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/*
 </code></pre></div>
 <p>Runtime 执行角色、验收主机角色、SSO 角色都属于 assumed-role；<strong>IAM 用户不在其中</strong>，用 IAM 用户的长期 key 调用会得到 403。生产环境收紧到具体角色，多个用逗号分隔：</p>
 <div class="codeblock"><pre><code class="language-text">-c memoryAllowedPrincipals=arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/&lt;RuntimeRole&gt;/*,arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/&lt;运维角色&gt;/*
 </code></pre></div>
-<h2 id="runtime"><span class="num">6</span>Runtime 接入要点</h2>
+<h2 id="runtime"><span class="num">7</span>Runtime 接入要点</h2>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -509,7 +569,7 @@ unset KEY
 </tr>
 <tr>
 <td>安全组</td>
-<td>出站允许访问 ALB 的 TCP 80（默认全出站即可）</td>
+<td>出站允许访问 ALB 的 TCP 443（HTTP 部署时为 80；默认全出站即可）</td>
 <td>ALB 已放行整个 VPC CIDR</td>
 </tr>
 <tr>
@@ -529,9 +589,9 @@ unset KEY
 </tr>
 </tbody>
 </table></div>
-<h2 id="local"><span class="num">7</span>在本机调用 Memory API（可选）</h2>
+<h2 id="local"><span class="num">8</span>在本机调用 Memory API（可选）</h2>
 <p>想在本机跑开发指南里的 Python 脚本时，用 SSM 把内网 ALB 转发到本机（本地只监听 127.0.0.1）：</p>
-<div class="codeblock"><pre><code class="language-bash"># 终端 1：保持运行。host 填 &lt;MemoryEndpoint&gt; 去掉 http:// 之后的主机名
+<div class="codeblock"><pre><code class="language-bash"># 终端 1（HTTP 部署）：保持运行。host 填 &lt;MemoryEndpoint&gt; 去掉 http:// 之后的主机名
 aws ssm start-session --target &lt;AcceptanceHostId&gt; \
   --document-name AWS-StartPortForwardingSessionToRemoteHost \
   --parameters '{&quot;host&quot;:[&quot;&lt;ALB 主机名&gt;&quot;],&quot;portNumber&quot;:[&quot;80&quot;],&quot;localPortNumber&quot;:[&quot;18080&quot;]}' \
@@ -550,8 +610,19 @@ print(m[&quot;id&quot;], m[&quot;status&quot;])                          # deplo
 c.delete_memory_and_wait(m[&quot;id&quot;], poll_interval=1)
 EOF
 </code></pre></div>
+<p>HTTPS 部署时改为转发 443，并让本机把 <code>&lt;memory-domain&gt;</code> 解析到 127.0.0.1，证书校验才能通过：</p>
+<div class="codeblock"><pre><code class="language-bash"># 终端 1：host 填 &lt;memory-domain&gt;（在验收主机上经私有托管区解析到 ALB）
+aws ssm start-session --target &lt;AcceptanceHostId&gt; \
+  --document-name AWS-StartPortForwardingSessionToRemoteHost \
+  --parameters '{&quot;host&quot;:[&quot;&lt;memory-domain&gt;&quot;],&quot;portNumber&quot;:[&quot;443&quot;],&quot;localPortNumber&quot;:[&quot;18443&quot;]}' \
+  --region cn-northwest-1 --profile &lt;cn-profile&gt;
+
+# 终端 2：一次性加 hosts 记录；私有 / 自签证书时再设置 AWS_CA_BUNDLE（见传输加密）
+echo &quot;127.0.0.1 &lt;memory-domain&gt;&quot; | sudo tee -a /etc/hosts
+export AGENTCORE_CN_MEMORY_ENDPOINT=https://&lt;memory-domain&gt;:18443 AWS_CA_BUNDLE=$PWD/memory-ca-bundle.pem
+</code></pre></div>
 <p>本机凭证必须是允许列表里的 assumed-role 身份（SSO 角色或 <code>aws sts assume-role</code> 的临时凭证），IAM 用户会得到 <code>AccessDeniedException: ... is not allowed to access this memory service</code>。</p>
-<h2 id="acceptance"><span class="num">8</span>验收</h2>
+<h2 id="acceptance"><span class="num">9</span>验收</h2>
 <p>用开发指南的客服 agent（<code>examples/memory-cs-agent</code>）验收，五项都通过即视为接入成功（即 <a href="guidance.html#standard">迁移标准</a> 的验证部分）：</p>
 <div class="table-wrap"><table>
 <thead>
@@ -596,7 +667,7 @@ EOF
 </tbody>
 </table></div>
 <p>用到 IngestData（导入历史 / CRM 数据）时，再按 <a href="guidance.html#api-examples">开发指南 · 常用请求示例</a> 检查：返回 <code>sessionId</code>；同一个 <code>clientToken</code> 重复调用返回同一个 <code>sessionId</code>；ListActors 不含该 actor（内容不进短期记忆）；1 分钟内该 actor 的 namespace 下出现记录。</p>
-<h2 id="ops"><span class="num">9</span>运维与排障</h2>
+<h2 id="ops"><span class="num">10</span>运维与排障</h2>
 <h3 id="日志">日志</h3>
 <p>另有两类审计日志：VPC flow log（foundation 栈的日志组，名字含 <code>FlowLogs</code>，保留 1 个月；用 <code>-c vpcId</code> 复用已有 VPC 时不创建）和 ALB 访问日志（memory 栈的 S3 桶 <code>…-alblogs…</code>，前缀 <code>memory-alb/</code>，保留 90 天）。build 栈的源码桶的访问日志写到同栈的 <code>…-accesslogs…</code> 桶。</p>
 <p>memory 栈为 api 和 worker 各建一个日志组（名字含 <code>apiLogs</code> / <code>workerLogs</code>，保留 1 个月）：</p>
@@ -678,6 +749,16 @@ data.start_memory_extraction_job(memoryId=&quot;&lt;memory-id&gt;&quot;, extract
 </thead>
 <tbody>
 <tr>
+<td>调用报 <code>SSL: CERTIFICATE_VERIFY_FAILED</code> / <code>certificate verify failed</code></td>
+<td>HTTPS 部署用了私有 CA 或自签证书，调用方没有信任它；或 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> 里的域名和证书不一致</td>
+<td>按 <a href="#tls">传输加密 · 调用方信任</a> 设置 <code>AWS_CA_BUNDLE</code>（默认根证书 + 你的 CA）；endpoint 用证书里的域名，不要用 ALB 的 DNS 名</td>
+</tr>
+<tr>
+<td><code>cdk synth</code> / <code>deploy</code> 报 <code>AwsSolutions-…</code> 错误</td>
+<td>改了 CDK 代码后触发了 cdk_nag 规则（每次 synth 都检查）</td>
+<td>按提示修复；确属例外时在资源上加 <code>NagSuppressions</code> 并写明原因（见 <a href="design.html#security">设计说明 · 安全</a> 的“基础设施检查”）</td>
+</tr>
+<tr>
 <td>推了新镜像，服务没更新 / 新旧版本混跑</td>
 <td>复用了同一个镜像 tag</td>
 <td>每次构建用新 tag，<code>cdk deploy</code> 带 <code>-c imageTag=&lt;新 tag&gt;</code></td>
@@ -749,7 +830,7 @@ data.start_memory_extraction_job(memoryId=&quot;&lt;memory-id&gt;&quot;, extract
 </tr>
 </tbody>
 </table></div>
-<h2 id="upgrade"><span class="num">10</span>更新镜像与模型</h2>
+<h2 id="upgrade"><span class="num">11</span>更新镜像与模型</h2>
 <p><strong>更新服务镜像</strong>：构建一个新 tag，用同一份 <code>CTX</code>（只换 <code>imageTag</code>）重新部署。不要重复使用同一个 tag：CloudFormation 看到 tag 没变就不会更新任务定义。</p>
 <div class="codeblock"><pre><code class="language-bash">AWS_PROFILE=&lt;cn-profile&gt; AWS_REGION=cn-northwest-1 scripts/build-images.sh v2
 cd infra   # CTX 里把 imageTag 换成 v2
@@ -757,7 +838,7 @@ AWS_REGION=cn-northwest-1 npx cdk deploy agentcore-cn-memory &quot;${CTX[@]}&quo
 </code></pre></div>
 <p><strong>更换模型</strong>：chat 模型直接改 <code>llmModel</code> 重新部署；embedding 模型或维度变化时，必须同时换 <code>memoryCollection</code>，旧记录用 ListMemoryRecords → BatchCreateMemoryRecords 迁移。</p>
 <p><strong>升级 mem0</strong>：服务锁定 <code>mem0ai==2.2.1</code>，升级流程见 <a href="design.html#deps">设计说明 · 依赖与升级</a>。</p>
-<h2 id="cleanup"><span class="num">11</span>清理</h2>
+<h2 id="cleanup"><span class="num">12</span>清理</h2>
 <div class="callout bad"><b>生产环境先确认再删</b>
 <p>DeleteMemory 会立即删除该 memory 的全部事件，并尽力删除它的长期记录（删除失败时只在 api 日志里记一条 warning，可能残留记录）。非 <code>testMode</code> 部署的 Aurora 有删除保护，删栈时保留快照。执行前先确认影响范围并备份。</p>
 </div>
@@ -775,16 +856,16 @@ aws secretsmanager delete-secret --secret-id agentcore-cn/model --region cn-nort
 <ul>
 <li><strong>Aurora 删除保护</strong>：非 <code>testMode</code> 部署时，删除保护会让 foundation 栈删除失败。确认要删后，先关闭删除保护（这是一项需要明确确认的生产变更），再重新执行第 2 步：</li>
 </ul>
-<p><code>bash
-  aws rds modify-db-cluster --db-cluster-identifier &lt;集群 ID&gt; --no-deletion-protection --apply-immediately \
-    --region cn-northwest-1 --profile &lt;cn-profile&gt;</code></p>
+<div class="codeblock"><pre><code class="language-bash">aws rds modify-db-cluster --db-cluster-identifier &lt;集群 ID&gt; --no-deletion-protection --apply-immediately \
+  --region cn-northwest-1 --profile &lt;cn-profile&gt;
+</code></pre></div>
 <ul>
 <li><strong>foundation 栈 <code>DELETE_FAILED</code></strong>：多半是 VPC 里还有 Runtime 的 ENI（类型 <code>agentic_ai</code>，由服务管理，不能手工删除）。Runtime 删除后这些 ENI 可能几个小时才释放（cn-north-1 实测超过 3.5 小时）。用 <code>aws ec2 describe-network-interfaces --filters Name=group-id,Values=&lt;runtime-sg&gt;</code> 确认为空后，删掉 Runtime 的安全组，再重新执行第 2 步。</li>
 <li><strong>复用 VPC（<code>-c vpcId</code>）时</strong>：foundation 栈不删除 VPC，残留的 Runtime ENI 不会挡住第 2 步；但 Runtime 的安全组仍要等 ENI 释放后才能删（实测几分钟到几个小时）。</li>
 <li><strong>删栈后会留下的资源</strong>，确认不再需要后手工删除：Aurora 最终快照（非 <code>testMode</code> 时保留）、ECR 仓库 <code>agentcore-cn/*</code>（非 <code>testMode</code> 时保留）、S3 日志桶（build 栈的 <code>…-accesslogs…</code>、memory 栈的 <code>…-alblogs…</code>，<strong>总是保留</strong>：日志延迟投递，删栈时清空会和后到的日志冲突；删栈约 10 分钟后用 <code>aws s3 rb s3://&lt;bucket&gt; --force</code> 删除）、日志组（foundation 栈的 VPC flow log 日志组，非 <code>testMode</code> 时保留；memory 栈的 <code>apiLogs</code> / <code>workerLogs</code>、<code>/aws/codebuild/agentcore-cn-images*</code>、<code>/aws/lambda/agentcore-cn-build-CustomS3AutoDelete*</code>、<code>/aws/ecs/containerinsights/agentcore-cn/performance</code>、Runtime 的 <code>/aws/bedrock-agentcore/runtimes/&lt;runtime-id&gt;-DEFAULT</code>）。ECR 仓库用 <code>aws ecr delete-repository --force</code> 删除。</li>
 <li>CDK bootstrap 栈 <code>CDKToolkit</code> 可能还被账号里的其他 CDK 应用使用，不要删。</li>
 </ul>
-<h2 id="cost"><span class="num">12</span>成本构成</h2>
+<h2 id="cost"><span class="num">13</span>成本构成</h2>
 <p>按客户账号内实际资源计费，单价以中国区定价页为准。</p>
 <div class="table-wrap"><table>
 <thead>
@@ -816,13 +897,18 @@ aws secretsmanager delete-secret --secret-id agentcore-cn/model --region cn-nort
 <td>按小时 + 流量；模型调用和 STS 调用都经过 NAT。复用 VPC 时可共享已有 NAT</td>
 </tr>
 <tr>
+<td>验收主机（可选）</td>
+<td>t4g.small + 20 GB 加密 EBS</td>
+<td><code>-c memoryAcceptanceHost=true</code> 时才有；验收完改为 <code>false</code> 重新部署即删除</td>
+</tr>
+<tr>
 <td>模型调用</td>
 <td>客户自选</td>
 <td>每个抽取任务（一个 session 的一批事件）：semantic / userPreference 各 ≥1 次 LLM + embedding，summary 1 次，episodic 1 次 + reflection 1 次；每次检索 1 次 embedding。调大 <code>EXTRACTION_DELAY_SECONDS</code> 可以合并更多事件</td>
 </tr>
 <tr>
 <td>其他</td>
-<td>CloudWatch Logs（保留 1 个月，含 VPC flow log）、ALB 和 S3 访问日志（S3，保留 90 天）、KMS 客户托管密钥 1 个（CodeBuild 用）、Container Insights、Secrets Manager、ECR、CodeBuild</td>
+<td>CloudWatch Logs（保留 1 个月，含 VPC flow log）、ALB 和 S3 访问日志（S3，保留 90 天）、KMS 客户托管密钥 1 个（CodeBuild 用）、HTTPS 部署时的 Route 53 私有托管区 1 个（ACM 导入的证书不收费，Private CA 另计）、Container Insights、Secrets Manager、ECR、CodeBuild</td>
 <td>通常较小</td>
 </tr>
 </tbody>

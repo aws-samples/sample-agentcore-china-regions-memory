@@ -113,14 +113,14 @@ tests/live/             线上验证脚本（Runtime 测试床、策略与过期
 ## 本地测试（不需要 AWS）
 
 ```bash
-cd components/memory && pip install -e ../../sdk -e '.[test]' && pytest -q   # 内嵌 PostgreSQL + pgvector
-cd sdk && pip install -e '.[test]' && pytest -q
+(cd components/memory && pip install -e ../../sdk -e '.[test]' && pytest -q)   # 内嵌 PostgreSQL + pgvector
+(cd sdk && pip install -e '.[test]' && pytest -q)
 cd infra && npm ci && npm test
 ```
 
 ## 安全
 
-默认部署用于非生产验证。内网 ALB 在 **VPC 内使用明文 HTTP**：调用方到 ALB 这一跳，Memory 内容和预签名 STS 身份头都不加密。生产环境请给 ALB 加 HTTPS 443 监听（证书导入 ACM 或由 AWS Private CA 签发）、删除 HTTP 监听，并把 `AGENTCORE_CN_MEMORY_ENDPOINT` 改为 https 地址，步骤见 [docs/guidance.html](docs/guidance.html)。调用方角色 ARN 的允许列表尽量小，不要把请求头写进日志。
+内网 ALB 请按 TLS 部署：传 `-c memoryCertificateArn=<ACM 证书> -c memoryDomainName=<证书中的域名>`，栈只建 HTTPS 443 监听，并为该域名建私有托管区，`AGENTCORE_CN_MEMORY_ENDPOINT` 填 `https://<域名>`。中国区证书需导入 ACM 或由 AWS Private CA 签发，私有 CA 由调用方通过 `AWS_CA_BUNDLE` 信任，见 [docs/deploy.html](docs/deploy.html#tls)。不传这两个参数时 ALB 在 **VPC 内使用明文 HTTP**（Memory 内容和预签名 STS 身份头不加密），synth 会给出警告，只用于验证。调用方角色 ARN 的允许列表尽量小，不要把请求头写进日志。
 
 安全问题的报告方式详见 [CONTRIBUTING](CONTRIBUTING.md#security-issue-notifications)。
 

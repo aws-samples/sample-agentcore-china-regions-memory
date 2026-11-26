@@ -121,7 +121,7 @@ def invoke(args, s: boto3.Session):
     save(state)
     r = s.client("bedrock-agentcore").invoke_agent_runtime(
         agentRuntimeArn=state["runtimeArn"], runtimeSessionId=session,
-        # Spring-based (Java) agents answer 415 without it; Python BedrockAgentCoreApp tolerates its absence.
+        # Explicit content type and accept header; some agent frameworks answer 415 without them.
         contentType="application/json", accept="application/json",
         payload=json.dumps({"prompt": args.prompt, "actor_id": args.actor}).encode())
     body = r["response"].read().decode()
