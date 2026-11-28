@@ -4,10 +4,9 @@ Creates a memory with a 3-day expiry, writes one event dated 5 days ago and one 
 ListEvents only returns the recent one. The worker's housekeeping then deletes the expired row physically
 (look for "housekeeping deleted N expired events" in the worker logs). Uses only boto3 + the standard library.
 
-    MEMORY_ENDPOINT=http://<internal-alb> AWS_REGION=cn-northwest-1 python memory_expiry_probe.py
+    MEMORY_ENDPOINT=<MemoryEndpoint> AWS_REGION=cn-northwest-1 python memory_expiry_probe.py
 """
 
-import base64
 import json
 import os
 import time
@@ -15,25 +14,19 @@ import urllib.request
 import uuid
 
 import boto3
-from botocore.auth import SigV4QueryAuth
+from botocore.auth import SigV4Auth
 from botocore.awsrequest import AWSRequest
 
 ENDPOINT = os.environ["MEMORY_ENDPOINT"].rstrip("/")
 REGION = os.environ["AWS_REGION"]
 
 
-def identity_header() -> str:
-    """Same header agentcore-cn sends: a presigned STS GetCallerIdentity URL."""
-    creds = boto3.Session().get_credentials().get_frozen_credentials()
-    suffix = "amazonaws.com.cn" if REGION.startswith("cn-") else "amazonaws.com"
-    req = AWSRequest(method="GET", url=f"https://sts.{REGION}.{suffix}/?Action=GetCallerIdentity&Version=2011-06-15")
-    SigV4QueryAuth(creds, "sts", REGION, expires=900).add_auth(req)
-    return base64.b64encode(json.dumps({"url": req.url, "headers": {}}).encode()).decode()
-
-
 def call(method: str, path: str, body: dict | None = None) -> dict:
-    req = urllib.request.Request(ENDPOINT + path, method=method, data=json.dumps(body or {}).encode(),
-                                 headers={"Content-Type": "application/json", "X-AgentCore-CN-Identity": identity_header()})
+    """Signed like agentcore-cn does: SigV4 for execute-api (private API Gateway with AWS_IAM authorization)."""
+    data = json.dumps(body or {}).encode()
+    signed = AWSRequest(method=method, url=ENDPOINT + path, data=data, headers={"Content-Type": "application/json"})
+    SigV4Auth(boto3.Session().get_credentials().get_frozen_credentials(), "execute-api", REGION).add_auth(signed)
+    req = urllib.request.Request(signed.url, method=method, data=data, headers=dict(signed.headers.items()))
     if not req.full_url.startswith(("http://", "https://")):
         raise ValueError(f"unsupported URL scheme: {req.full_url}")
     with urllib.request.urlopen(req, timeout=30) as resp:  # nosec B310  (scheme checked above)

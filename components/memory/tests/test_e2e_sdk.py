@@ -41,8 +41,6 @@ def test_create_memory_shape(memory, agentcore_env):
     assert memory["arn"] == f"arn:aws-cn:bedrock-agentcore:cn-north-1:123456789012:memory/{memory['id']}"
     types = {s["type"] for s in memory["strategies"]}
     assert types == {"SEMANTIC", "USER_PREFERENCE", "SUMMARIZATION"}
-    assert agentcore_env["auth"].seen, "SDK must attach the presigned STS identity"
-    assert all("sts.cn-north-1.amazonaws.com.cn" in url for url in agentcore_env["auth"].seen)
 
 
 def test_short_term_events_and_turns(client, memory):

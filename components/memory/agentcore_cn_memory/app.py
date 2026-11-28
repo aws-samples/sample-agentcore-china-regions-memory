@@ -13,7 +13,6 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from .auth import IDENTITY_HEADER, Authenticator
 from .errors import ApiError, ValidationException, api_error_handler, error_response
 from .serde import memory_id_of
 from .service import MemoryService
@@ -72,17 +71,16 @@ async def _unexpected(_: Request, exc: Exception) -> JSONResponse:
     return error_response("ServiceException", 500, "Internal service error")
 
 
-async def _authenticate(request: Request, call_next):
+# Set by API Gateway from $context.identity.userArn after it has verified the caller's SigV4 signature and IAM policy.
+# Only API Gateway can reach the service (security groups), so the value is trusted for audit logging only.
+CALLER_HEADER = "X-AgentCore-CN-Caller"
+
+
+async def _audit_middleware(request: Request, call_next):
     if request.url.path == "/ping":
         return await call_next(request)
-    caller = None
-    try:
-        caller = await run_in_threadpool(request.app.state.authenticator.authenticate, request.headers.get(IDENTITY_HEADER))
-        request.state.caller = caller
-        response = await call_next(request)
-    except ApiError as exc:
-        response = error_response(exc.code, exc.status, exc.message)
-    _audit(request, caller, response.status_code)
+    response = await call_next(request)
+    _audit(request, request.headers.get(CALLER_HEADER), response.status_code)
     return response
 
 
@@ -114,12 +112,12 @@ class _Operation:
         return JSONResponse(await run_in_threadpool(fn, *args), status_code=self.status)
 
 
-def create_app(service: MemoryService, authenticator: Authenticator) -> FastAPI:
+def create_app(service: MemoryService) -> FastAPI:
     app = FastAPI(title="AgentCore Memory (China regions)", docs_url=None, redoc_url=None)
-    app.state.service, app.state.authenticator = service, authenticator
+    app.state.service = service
     app.add_exception_handler(ApiError, api_error_handler)
     app.add_exception_handler(Exception, _unexpected)
-    app.add_middleware(BaseHTTPMiddleware, dispatch=_authenticate)
+    app.add_middleware(BaseHTTPMiddleware, dispatch=_audit_middleware)
     app.add_api_route("/ping", _ping, methods=["GET"])
     for method, path, operation, status in ROUTES:
         app.add_api_route(path, _Operation(method, path, operation, status), methods=[method], name=operation)

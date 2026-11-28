@@ -7,7 +7,8 @@ Strands `AgentCoreMemorySessionManager`、直接用 boto3 的代码都可以原�
 
 ```
 Agent (AgentCore Runtime, VPC 模式)
-  └─ boto3 bedrock-agentcore ──(agentcore-cn: 仅 Memory 操作)──► 内网 ALB ──► memory api (ECS Fargate)
+  └─ boto3 bedrock-agentcore ──(agentcore-cn: 仅 Memory 操作, SigV4 execute-api)──► 私有 API Gateway (AWS_IAM)
+                                                       ──VPC link──► 内网 NLB ──► memory api (ECS Fargate)
                                                                               │        │
                                          原生 Identity / Code Interpreter …   │        ▼
                                          仍走中国区 AgentCore 端点             │   Aurora PostgreSQL + pgvector
@@ -97,7 +98,7 @@ namespace 模板变量：`{actorId}`、`{sessionId}`、`{memoryStrategyId}`，�
 
 | 服务 | 命令 | 端口 | 健康检查 | 实例数 |
 |---|---|---|---|---|
-| api | `agentcore-cn-memory api` | 8080 | `GET /ping` | ≥2，挂内网 ALB |
+| api | `agentcore-cn-memory api` | 8080 | `GET /ping` | ≥2，挂内网 NLB（前面是私有 API Gateway） |
 | worker | `agentcore-cn-memory worker` | — | — | ≥1（可多副本，任务用 SKIP LOCKED 认领） |
 
 镜像 ENTRYPOINT 已是 `agentcore-cn-memory`，ECS 的 command 只传子命令（`api` / `worker`）。
@@ -110,9 +111,7 @@ namespace 模板变量：`{actorId}`、`{sessionId}`、`{memoryStrategyId}`，�
 |---|---|---|
 | `DATABASE_URL` | — | `postgresql://user:pass@host:5432/db`（Aurora PostgreSQL，需 `vector` 扩展）；未设置时由 `PGHOST` / `PGPORT` / `PGDATABASE` / `PGUSER` / `PGPASSWORD` 拼接（CDK 部署使用这种方式） |
 | `AWS_REGION` | `cn-north-1` | 用于生成 ARN（`aws-cn` 分区） |
-| `MEMORY_ACCOUNT_ID` | `000000000000` | 生成 Memory ARN 的账号 ID；也是默认的调用方账号允许列表（CDK 部署时设为部署账号） |
-| `MEMORY_ALLOWED_PRINCIPALS` | 空 = 全部拒绝 | 逗号分隔的 IAM ARN 通配，如 `arn:aws-cn:sts::123456789012:assumed-role/AgentRuntimeRole/*` |
-| `MEMORY_AUTH_DISABLED` | `false` | 仅本地开发使用 |
+| `MEMORY_ACCOUNT_ID` | `000000000000` | 生成 Memory ARN 的账号 ID（CDK 部署时设为部署账号） |
 | `LLM_PROVIDER` | `openai` | 只支持 `openai`（任意 OpenAI 兼容端点）；其他值拒绝启动 |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | 必填 / — / 必填 | 抽取 / 摘要用的模型，任意 OpenAI 兼容服务；不设置时 api / worker 拒绝启动 |
 | `EMBEDDING_PROVIDER` | 同 `LLM_PROVIDER` | 只支持 `openai`；其他值拒绝启动 |
@@ -126,17 +125,21 @@ namespace 模板变量：`{actorId}`、`{sessionId}`、`{memoryStrategyId}`，�
 | `EXTRACTION_DELAY_SECONDS` / `WORKER_POLL_SECONDS` / `WORKER_MAX_ATTEMPTS` | `5` / `2` / `3` | worker 调优 |
 | `HOUSEKEEPING_SECONDS` / `EXPIRY_BATCH_SIZE` | `600` / `1000` | 过期事件清理间隔与每批删除行数 |
 | `PORT` | `8080` | api 端口 |
-| `HOST` | `127.0.0.1` | api 监听地址；容器镜像里设为 `0.0.0.0`，由内网 ALB 和安全组控制访问 |
+| `HOST` | `127.0.0.1` | api 监听地址；容器镜像里设为 `0.0.0.0`，由安全组控制访问（只放行 NLB） |
 
 密钥（`LLM_API_KEY`、数据库密码）放 Secrets Manager，由 ECS 注入。
 
+服务本身**不做认证**，没有认证相关的变量：部署时由前面的私有 API Gateway（`AWS_IAM`）验 SigV4 并评估 IAM。API Gateway 把已验证的调用方 ARN 放进请求头 `X-AgentCore-CN-Caller`，服务只用它写审计日志 `audit caller=… operation=… memory=… status=…`。
+
 ### 网络与 IAM
 
-- api / worker 任务角色**不需要额外 AWS 权限**（调用方身份通过 STS 预签名 URL 校验，不需要 IAM 权限）。
-- api 需要出站访问 `sts.<region>.amazonaws.com.cn`（STS VPC endpoint 或 NAT）。
+- 入口：私有 API Gateway（端点类型 PRIVATE，`AWS_IAM`），只能经部署 VPC 内的 `execute-api` 接口终端节点（私有 DNS 关闭）访问；资源策略只放行该终端节点来的、`memoryAllowedPrincipals` 列出的 IAM 角色。`{proxy+}` 经 VPC link 转给内网 NLB（TCP 8080，安全组无入站规则，只接 VPC link 流量），任务安全组只放行 NLB。
+- 调用方到 API Gateway 是 HTTPS（API Gateway 的证书，不需要自备证书）；API Gateway 之后是 VPC 内的 HTTP。
+- api / worker 任务角色**不需要额外 AWS 权限**（认证在 API Gateway）。
 - worker 需要出站访问 LLM / embedding 端点。
-- AgentCore Runtime 用 **VPC 网络模式**，安全组允许访问 Memory 内网 ALB 的 443 端口（HTTPS，推荐）；未配证书的验证部署为 80。
-- Runtime 环境变量加 `AGENTCORE_CN_MEMORY_ENDPOINT=<MemoryEndpoint>`（HTTPS 部署时为 `https://<memory-domain>`，见部署手册的“传输加密”一节），依赖里加 `agentcore-cn`。
+- AgentCore Runtime 用 **VPC 网络模式**（部署 VPC 的私有子网），安全组允许出站 443 到 VPC CIDR（`execute-api` 终端节点）。
+- Runtime 执行角色要在 `memoryAllowedPrincipals` 里，并有 `execute-api:Invoke`（资源 `<MemoryApiArn>/prod/*/*`）。
+- Runtime 环境变量加 `AGENTCORE_CN_MEMORY_ENDPOINT=<MemoryEndpoint>`（`https://<rest-api-id>-<vpce-id>.execute-api.<region>.amazonaws.com.cn/prod`），依赖里加 `agentcore-cn`。
 
 ## 本地开发
 
@@ -146,6 +149,8 @@ docker compose up --build            # postgres + api(127.0.0.1:8080) + worker�
 export AGENTCORE_CN_MEMORY_ENDPOINT=http://localhost:8080
 python your_agent.py                 # 安装了 agentcore-cn 即自动路由
 ```
+
+本地服务没有认证（前面没有 API Gateway，SDK 的签名不会被校验），端口只发布在 127.0.0.1，不要把它暴露到网络。
 
 ## 测试
 

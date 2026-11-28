@@ -210,12 +210,12 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <a class="chap" href="#decisions"><i>3</i>设计决策</a>
 <a class="sub" href="#线协议兼容而不是新-api">3.1 线协议兼容，而不是新 API</a>
 <a class="sub" href="#按操作路由而不是整体改-endpoint">3.2 按操作路由，而不是整体改 endpoint</a>
-<a class="sub" href="#用-sts-预签名证明身份">3.3 用 STS 预签名证明身份</a>
+<a class="sub" href="#用私有-api-gateway-做-iam-认证">3.3 用私有 API Gateway 做 IAM 认证</a>
 <a class="sub" href="#一个-aurora-承载全部">3.4 一个 Aurora 承载全部</a>
 <a class="sub" href="#mem0-只管长期记忆">3.5 mem0 只管长期记忆</a>
 <a class="chap" href="#walkthrough"><i>4</i>代码走读</a>
 <a class="sub" href="#routing">4.1 客户端路由（Python）</a>
-<a class="sub" href="#auth">4.2 身份校验 auth.py</a>
+<a class="sub" href="#auth">4.2 入口与认证：私有 API Gateway</a>
 <a class="sub" href="#api">4.3 API 服务 app.py + service.py</a>
 <a class="sub" href="#storage">4.4 存储</a>
 <a class="sub" href="#worker">4.5 抽取 worker</a>
@@ -252,7 +252,7 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 </nav>
 <main>
 <div class="callout warn"><b>免责声明</b>
-<p>本文档和配套代码是用于演示和学习的示例，不是生产就绪的方案。未经你自己的审查、测试和加固，不要直接用于生产环境或真实数据。文中提到的“生产环境”相关做法是加固建议，是否适用、是否足够需要你按自己的安全、合规、可用性和成本要求评估。示例在你账号中创建的 AWS 资源（Aurora、ECS Fargate、ALB、NAT 网关等）在存在期间持续计费，由你负责管理。安全责任的划分见 <a href="https://aws.amazon.com/compliance/shared-responsibility-model/">AWS 责任共担模型</a>。</p>
+<p>本文档和配套代码是用于演示和学习的示例，不是生产就绪的方案。未经你自己的审查、测试和加固，不要直接用于生产环境或真实数据。文中提到的“生产环境”相关做法是加固建议，是否适用、是否足够需要你按自己的安全、合规、可用性和成本要求评估。示例在你账号中创建的 AWS 资源（Aurora、ECS Fargate、API Gateway、NLB、VPC 终端节点、NAT 网关等）在存在期间持续计费，由你负责管理。安全责任的划分见 <a href="https://aws.amazon.com/compliance/shared-responsibility-model/">AWS 责任共担模型</a>。</p>
 </div>
 <p>本文写给要评审或扩展代码的架构师、工程师。怎么部署、怎么验收见 <a href="deploy.html">部署手册</a>；怎么在 Strands / boto3 里接入、API 清单和示例 agent 见 <a href="guidance.html">开发指南</a>。</p>
 <h2 id="overview"><span class="num">1</span>概述</h2>
@@ -319,12 +319,12 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <ul>
 <li><strong>按操作名路由</strong>：<code>agentcore-cn</code> 挂在 botocore 发请求前的钩子上，只改写这 21 个 Memory 操作的目标地址。Runtime、Gateway、Identity、Code Interpreter、Browser 的调用照常发往中国区原生端点。</li>
 <li><strong>不改 SDK，不 fork 框架</strong>：只有装了包并设了环境变量才生效，不设时什么都不做。</li>
-<li><strong>身份沿用 IAM</strong>：调用方用自己原有的 IAM 角色证明身份（预签名的 STS <code>GetCallerIdentity</code>），服务按角色 ARN 允许列表放行。不需要另发 API key，也不用给角色加任何 Memory 的 IAM 权限。</li>
+<li><strong>身份沿用 IAM</strong>：Memory 请求用调用方自己的 IAM 凭证做 SigV4 签名，由私有 API Gateway（<code>AWS_IAM</code> 授权）验签并评估 IAM：资源策略只放行列出的角色 ARN，调用方角色需要 <code>execute-api:Invoke</code> 权限。不需要另发 API key。</li>
 <li><strong>独立部署</strong>：Memory 服务是单独的 CDK 栈，不改动账号里任何 AgentCore 资源；删掉这些栈，其他组件也不受影响。</li>
 </ul>
 <h4 id="3-数据留在客户-vpc-内">3. 数据留在客户 VPC 内</h4>
 <ul>
-<li><strong>没有公网入口</strong>：服务只挂在内网 ALB 后面，ALB 只放行 VPC 网段；Runtime（VPC 模式）到 Memory 的流量全程在 VPC 内。</li>
+<li><strong>没有公网入口</strong>：入口是私有 API Gateway，只能经部署 VPC 内的 <code>execute-api</code> 接口终端节点访问；后面的内网 NLB 只接受 API Gateway VPC link 的流量。Runtime（VPC 模式）到 Memory 的流量全程在 VPC 内。</li>
 <li><strong>数据存在客户账号里</strong>：短期事件和长期记录都放在私有子网的 Aurora PostgreSQL 里，存储加密、自动备份，保留多久、何时删除由客户决定。</li>
 <li><strong>只有模型调用会出 VPC</strong>：抽取和检索要调用 chat / embedding 模型，模型端点由客户自选。用境内模型服务或 VPC 内自建 vLLM 时，数据全程不出境。mem0 的遥测已关闭。</li>
 </ul>
@@ -365,7 +365,7 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 </tr>
 <tr>
 <td>认证</td>
-<td>沿用 IAM 角色</td>
+<td>沿用 IAM（API Gateway 验 SigV4）</td>
 <td>另配 API key，或不做认证</td>
 </tr>
 <tr>
@@ -392,14 +392,14 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <td>客户端路由 <code>agentcore-cn</code></td>
 <td><code>sdk/agentcore_cn/_routing.py</code>、<code>_autoload.py</code>、<code>agentcore_cn.pth</code></td>
 <td>自研</td>
-<td>挂在 botocore <code>before-sign</code> 钩子上，只改写 21 个 Memory 操作的 URL，并加身份头</td>
+<td>挂在 botocore <code>before-sign</code> 钩子上，只改写 21 个 Memory 操作的 URL，并改为按 <code>execute-api</code> 签名</td>
 </tr>
 <tr>
 <td>②</td>
-<td>身份校验</td>
-<td><code>components/memory/agentcore_cn_memory/auth.py</code></td>
-<td>自研，思路来自 HashiCorp Vault 的 AWS auth 方法</td>
-<td>用预签名的 STS <code>GetCallerIdentity</code> 证明调用方的 IAM 身份，再按 ARN 允许列表放行</td>
+<td>入口与认证</td>
+<td><code>infra/lib/memory-stack.ts</code>（私有 API Gateway + VPC link + 内网 NLB）</td>
+<td>AWS 托管（API Gateway）</td>
+<td><code>AWS_IAM</code> 授权：API Gateway 验 SigV4、评估资源策略和调用方的身份策略，把已验证的调用方 ARN 传给服务用于审计</td>
 </tr>
 <tr>
 <td>③</td>
@@ -424,7 +424,7 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 </tr>
 </tbody>
 </table></div>
-<p>基础设施在 <code>infra/lib/foundation-stack.ts</code>（VPC、ECS 集群、Aurora）和 <code>infra/lib/memory-stack.ts</code>（api / worker 两个 Fargate 服务、内网 ALB、输出 <code>MemoryEndpoint</code>）。</p>
+<p>基础设施在 <code>infra/lib/foundation-stack.ts</code>（VPC、ECS 集群、Aurora）和 <code>infra/lib/memory-stack.ts</code>（api / worker 两个 Fargate 服务、内网 NLB、私有 API Gateway 和 <code>execute-api</code> 接口终端节点，输出 <code>MemoryEndpoint</code> / <code>MemoryApiArn</code>）。</p>
 <h2 id="architecture"><span class="num">2</span>架构</h2>
 <h3 id="部署架构">部署架构</h3>
 <figure class="diagram" markdown="0">
@@ -442,10 +442,6 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <text x="490" y="74" text-anchor="middle" font-weight="700">中国区原生 AgentCore 端点</text>
 <text x="490" y="94" text-anchor="middle" fill="#334155">bedrock-agentcore(-control).&lt;region&gt;.amazonaws.com.cn</text>
 <text x="490" y="113" text-anchor="middle" fill="#5b6778" font-size="12">Identity · Code Interpreter · Browser · Gateway · Runtime</text>
-<rect x="740" y="48" width="220" height="80" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
-<text x="850" y="78" text-anchor="middle" font-weight="700">AWS STS</text>
-<text x="850" y="98" text-anchor="middle" fill="#334155" font-size="12">GetCallerIdentity</text>
-<text x="850" y="115" text-anchor="middle" fill="#5b6778" font-size="12">（NAT 或 STS VPC endpoint）</text>
 <rect x="50" y="200" width="230" height="170" rx="10" fill="#eef2f7" stroke="#232f3e" stroke-width="1.5"/>
 <text x="165" y="224" text-anchor="middle" font-weight="700">AgentCore Runtime</text>
 <text x="165" y="242" text-anchor="middle" fill="#5b6778" font-size="12">VPC 网络模式 · ARM64 容器</text>
@@ -453,11 +449,15 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <text x="165" y="279" text-anchor="middle" font-size="12">agent 代码（Strands / boto3）</text>
 <rect x="66" y="304" width="198" height="52" rx="8" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
 <text x="165" y="326" text-anchor="middle" font-weight="600">① agentcore-cn SDK</text>
-<text x="165" y="344" text-anchor="middle" font-size="11" fill="#5b6778">按操作名路由 + 身份头</text>
-<rect x="330" y="290" width="150" height="70" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
-<text x="405" y="316" text-anchor="middle" font-weight="700">内网 ALB</text>
-<text x="405" y="335" text-anchor="middle" font-size="12" fill="#334155">HTTPS :443（或 HTTP :80）· /ping</text>
-<text x="405" y="351" text-anchor="middle" font-size="11" fill="#5b6778">仅放行 VPC CIDR</text>
+<text x="165" y="344" text-anchor="middle" font-size="11" fill="#5b6778">按操作名路由 + execute-api 签名</text>
+<rect x="300" y="196" width="200" height="84" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+<text x="400" y="220" text-anchor="middle" font-weight="700">API Gateway（私有，IAM）</text>
+<text x="400" y="239" text-anchor="middle" font-size="12" fill="#334155">AWS_IAM 验 SigV4 · stage prod</text>
+<text x="400" y="256" text-anchor="middle" font-size="11" fill="#5b6778">经 execute-api 接口终端节点</text>
+<text x="400" y="271" text-anchor="middle" font-size="11" fill="#5b6778">HTTPS :443 · 仅放行 VPC CIDR</text>
+<rect x="300" y="304" width="200" height="60" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+<text x="400" y="328" text-anchor="middle" font-weight="700">内网 NLB</text>
+<text x="400" y="347" text-anchor="middle" font-size="12" fill="#334155">TCP 8080 · 只接 VPC link 流量</text>
 <rect x="520" y="200" width="260" height="230" rx="10" fill="none" stroke="#16a34a" stroke-dasharray="4 3"/>
 <text x="650" y="220" text-anchor="middle" fill="#166534" font-size="12" font-weight="600">ECS 集群（Fargate）</text>
 <rect x="540" y="232" width="220" height="80" rx="10" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
@@ -485,15 +485,15 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <text x="900" y="396" text-anchor="middle" font-size="11" fill="#5b6778">LLM + Embedding</text>
 <path d="M165,200 L165,150 L300,110" fill="none" stroke="#232f3e" stroke-width="1.6" marker-end="url(#arrB)"/>
 <text x="176" y="146" font-size="12" fill="#232f3e">非 Memory 操作：原样发送</text>
-<path d="M264,330 L328,330" fill="none" stroke="#ff9900" stroke-width="2.2" marker-end="url(#arrO)"/>
-<text x="268" y="384" font-size="12" fill="#c2410c">Memory 21 个操作</text>
-<text x="268" y="400" font-size="12" fill="#c2410c">+ X-AgentCore-CN-Identity</text>
-<path d="M480,315 L538,280" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+<path d="M264,318 L298,262" fill="none" stroke="#ff9900" stroke-width="2.2" marker-end="url(#arrO)"/>
+<text x="290" y="388" font-size="12" fill="#c2410c">Memory 21 个操作</text>
+<text x="290" y="404" font-size="12" fill="#c2410c">SigV4（execute-api）· HTTPS</text>
+<path d="M400,280 L400,302" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+<text x="406" y="296" font-size="10" fill="#5b6778">VPC link</text>
+<path d="M500,325 L538,285" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
 <path d="M650,312 L650,328" fill="none" stroke="#64748b" stroke-width="1.2" stroke-dasharray="3 3"/>
 <path d="M600,414 L600,454" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
 <path d="M700,414 L700,454" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
-<path d="M760,265 C800,265 820,190 850,130" fill="none" stroke="#16a34a" stroke-width="1.6" marker-end="url(#arr)"/>
-<text x="790" y="200" font-size="11" fill="#166534">校验身份</text>
 <path d="M760,372 L818,360" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
 <path d="M760,290 L818,330" fill="none" stroke="#64748b" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#arr)"/>
 <text x="790" y="428" font-size="11" fill="#5b6778">抽取 / 检索 embedding</text>
@@ -516,7 +516,7 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <td>VPC</td>
 <td><code>agentcore-cn-foundation</code></td>
 <td>2 AZ，<code>natGateways=1</code>，VPC flow log 写入 CloudWatch Logs；或 <code>-c vpcId</code> 复用（需要带 NAT 的私有子网）</td>
-<td>Runtime、ALB、Fargate、Aurora 都放在私有子网</td>
+<td>Runtime、<code>execute-api</code> 接口终端节点、NLB、Fargate、Aurora 都放在私有子网</td>
 </tr>
 <tr>
 <td>ECS 集群</td>
@@ -533,8 +533,8 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <tr>
 <td>Memory API</td>
 <td><code>agentcore-cn-memory</code> · <code>ApiService</code></td>
-<td>Fargate 1 vCPU / 2 GB × 2（testMode × 1），部署熔断并自动回滚</td>
-<td>认证、线协议 API、写事件并入队、检索</td>
+<td>Fargate 1 vCPU / 2 GB × 2（testMode × 1），部署熔断并自动回滚；安全组只放行来自 NLB 安全组的 8080</td>
+<td>线协议 API、审计日志、写事件并入队、检索（不做认证，认证在 API Gateway）</td>
 </tr>
 <tr>
 <td>抽取 worker</td>
@@ -543,16 +543,28 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <td>异步执行策略，清理过期事件</td>
 </tr>
 <tr>
-<td>内网 ALB</td>
-<td>同上</td>
-<td><code>internetFacing: false</code>；传 <code>memoryCertificateArn</code> + <code>memoryDomainName</code> 时监听 HTTPS 443（TLS 1.2+）并建私有托管区，不传时必须显式 <code>-c allowPlainHttp=true</code> 才监听 HTTP 80（仅验证，见<a href="#security">已知风险</a>），否则 synth 报错；<code>/ping</code> 每 15 秒做一次健康检查，安全组只放行 VPC CIDR，访问日志写入 S3</td>
-<td>输出 <code>MemoryEndpoint = https://&lt;memory-domain&gt;</code>（HTTP 时为 <code>http://&lt;ALB DNS&gt;</code>）</td>
+<td>私有 API Gateway</td>
+<td>同上 · <code>Api</code>（REST API）</td>
+<td>端点类型 PRIVATE；所有方法 <code>AWS_IAM</code> 授权；资源策略：来自本 VPC 终端节点（<code>aws:SourceVpce</code>）且 <code>aws:PrincipalArn</code> 匹配 <code>memoryAllowedPrincipals</code> 才放行，不是来自该终端节点一律拒绝；<code>{proxy+}</code> ANY → HTTP_PROXY 经 VPC link 到 NLB；stage <code>prod</code>，限流 200 rps / 突发 400；未开访问日志 / 执行日志（见 <a href="#security">cdk_nag</a>）</td>
+<td>验 SigV4、评估 IAM；把已验证的 <code>$context.identity.userArn</code> 放进请求头 <code>X-AgentCore-CN-Caller</code> 传给服务（只用于审计日志）</td>
+</tr>
+<tr>
+<td><code>execute-api</code> 接口终端节点</td>
+<td>同上 · <code>ApiEndpoint</code></td>
+<td>私有子网；<strong>私有 DNS 关闭</strong>（共享 VPC 里其他 <code>execute-api</code> 流量不受影响）；安全组只放行 VPC CIDR 的 443</td>
+<td>输出 <code>MemoryEndpoint = https://&lt;rest-api-id&gt;-&lt;vpce-id&gt;.execute-api.&lt;region&gt;.amazonaws.com.cn/prod</code>（只在本 VPC 内可解析、可访问）、<code>MemoryApiArn</code></td>
+</tr>
+<tr>
+<td>内网 NLB</td>
+<td>同上 · <code>Nlb</code></td>
+<td><code>internetFacing: false</code>，TCP 8080；安全组<strong>没有入站规则</strong>，并设 <code>EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic=off</code>，所以只有 VPC link（PrivateLink）流量能到达，VPC 内其他主机绕不过 API Gateway；<code>/ping</code> 每 15 秒做一次 HTTP 健康检查</td>
+<td>把 API Gateway 的请求转给 api 任务</td>
 </tr>
 <tr>
 <td>验收主机（可选）</td>
 <td>同上，<code>-c memoryAcceptanceHost=true</code></td>
-<td>t4g.small，无入站规则，只能通过 SSM 登录</td>
-<td>在 VPC 内跑验收脚本（ALB 是内网的）</td>
+<td>t4g.small，无入站规则，只能通过 SSM 登录；角色自动加入资源策略，并有本 API 的 <code>execute-api:Invoke</code> 身份策略</td>
+<td>在 VPC 内跑验收脚本（API 是私有的）</td>
 </tr>
 </tbody>
 </table></div>
@@ -564,16 +576,16 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <marker id="sa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#475569"/></marker>
 </defs>
 <rect x="20" y="14" width="140" height="46" rx="8" fill="#eef2f7" stroke="#232f3e"/><text x="90" y="34" text-anchor="middle" font-weight="700">Agent</text><text x="90" y="51" text-anchor="middle" font-size="11" fill="#5b6778">+ agentcore-cn</text>
-<rect x="190" y="14" width="140" height="46" rx="8" fill="#fff7ed" stroke="#ff9900"/><text x="260" y="34" text-anchor="middle" font-weight="700">Memory API</text><text x="260" y="51" text-anchor="middle" font-size="11" fill="#5b6778">（经内网 ALB）</text>
-<rect x="360" y="14" width="120" height="46" rx="8" fill="#f0fdf4" stroke="#16a34a"/><text x="420" y="42" text-anchor="middle" font-weight="700">AWS STS</text>
+<rect x="190" y="14" width="140" height="46" rx="8" fill="#fff7ed" stroke="#ff9900"/><text x="260" y="34" text-anchor="middle" font-weight="700">Memory API</text><text x="260" y="51" text-anchor="middle" font-size="11" fill="#5b6778">（经 API Gateway + NLB）</text>
+<rect x="360" y="14" width="120" height="46" rx="8" fill="#f0fdf4" stroke="#16a34a"/><text x="420" y="34" text-anchor="middle" font-weight="700">API Gateway</text><text x="420" y="51" text-anchor="middle" font-size="11" fill="#5b6778">私有，AWS_IAM</text>
 <rect x="510" y="14" width="160" height="46" rx="8" fill="#f0fdf4" stroke="#16a34a"/><text x="590" y="34" text-anchor="middle" font-weight="700">Aurora</text><text x="590" y="51" text-anchor="middle" font-size="11" fill="#5b6778">events / extraction_jobs</text>
 <rect x="700" y="14" width="130" height="46" rx="8" fill="#fff7ed" stroke="#ff9900"/><text x="765" y="42" text-anchor="middle" font-weight="700">Worker</text>
 <rect x="850" y="14" width="130" height="46" rx="8" fill="#ffffff" stroke="#64748b" stroke-dasharray="4 3"/><text x="915" y="34" text-anchor="middle" font-weight="700">mem0 + 模型</text><text x="915" y="51" text-anchor="middle" font-size="11" fill="#5b6778">LLM / Embedding</text>
 <g stroke="#cbd5e1" stroke-dasharray="4 4"><line x1="90" y1="60" x2="90" y2="690"/><line x1="260" y1="60" x2="260" y2="690"/><line x1="420" y1="60" x2="420" y2="690"/><line x1="590" y1="60" x2="590" y2="690"/><line x1="765" y1="60" x2="765" y2="690"/><line x1="915" y1="60" x2="915" y2="690"/></g>
 <rect x="10" y="70" width="980" height="22" fill="#fff7ed"/><text x="18" y="86" font-weight="700" fill="#9a3412">① 写入短期记忆（同步，毫秒级）</text>
-<line x1="90" y1="112" x2="258" y2="112" stroke="#475569" stroke-width="1.4" marker-end="url(#sa)"/><text x="96" y="106">CreateEvent + X-AgentCore-CN-Identity</text>
-<line x1="260" y1="140" x2="418" y2="140" stroke="#475569" stroke-width="1.4" marker-end="url(#sa)"/><text x="266" y="134">GET 预签名 URL（缓存未命中时）</text>
-<line x1="420" y1="164" x2="262" y2="164" stroke="#475569" stroke-width="1.2" stroke-dasharray="5 3" marker-end="url(#sa)"/><text x="296" y="178" fill="#334155">调用方 ARN → fnmatch 允许列表，缓存 5 分钟</text>
+<line x1="90" y1="112" x2="418" y2="112" stroke="#475569" stroke-width="1.4" marker-end="url(#sa)"/><text x="96" y="106">CreateEvent（SigV4，签名服务名 execute-api）</text>
+<text x="300" y="134" fill="#334155">验签 + 资源策略 / 身份策略（失败直接 403，不到服务）</text>
+<line x1="420" y1="164" x2="262" y2="164" stroke="#475569" stroke-width="1.4" marker-end="url(#sa)"/><text x="276" y="178" fill="#334155">转发（VPC link → NLB），带 X-AgentCore-CN-Caller</text>
 <line x1="260" y1="204" x2="588" y2="204" stroke="#475569" stroke-width="1.4" marker-end="url(#sa)"/><text x="266" y="198">一个事务：INSERT events + 新建 / 追加 PENDING 任务</text>
 <text x="420" y="222" fill="#5b6778">（not_before = now + 5s 防抖；SKIP 或没有对话内容时不入队）</text>
 <line x1="260" y1="244" x2="92" y2="244" stroke="#475569" stroke-width="1.2" stroke-dasharray="5 3" marker-end="url(#sa)"/><text x="110" y="238">201 { event }</text>
@@ -593,7 +605,7 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <line x1="915" y1="614" x2="592" y2="614" stroke="#475569" stroke-width="1.4" marker-end="url(#sa)"/><text x="640" y="630">pgvector 余弦相似度 + user_id / acn_ns / acn_strategy / metadata 过滤</text>
 <line x1="260" y1="664" x2="92" y2="664" stroke="#475569" stroke-width="1.2" stroke-dasharray="5 3" marker-end="url(#sa)"/><text x="100" y="658">200 { memoryRecordSummaries（含 score）}</text>
 </svg>
-<figcaption>Memory 请求时序。每个请求都要认证（有缓存）；② 由 worker 轮询驱动，空闲时每 <code>WORKER_POLL_SECONDS</code>=2 秒查一次队列</figcaption>
+<figcaption>Memory 请求时序。每个请求都由 API Gateway 验签和授权（图中 ③ 的检索请求同样经过 API Gateway，省略未画）；② 由 worker 轮询驱动，空闲时每 <code>WORKER_POLL_SECONDS</code>=2 秒查一次队列</figcaption>
 </figure>
 
 <div class="callout tip"><b>最终一致</b>
@@ -607,11 +619,11 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <p>Memory 不是一个独立的 boto3 服务，它和 Runtime、Identity、Code Interpreter、Browser、Gateway 共用 <code>bedrock-agentcore</code>（数据面）与 <code>bedrock-agentcore-control</code>（控制面）。</p>
 <ul>
 <li><code>AWS_ENDPOINT_URL_BEDROCK_AGENTCORE</code> 会把<strong>所有</strong> <code>bedrock-agentcore</code> 调用都转走，<code>@requires_access_token</code>（Identity）、Code Interpreter 会话等也会被劫持到自建服务。</li>
-<li>SDK 自带的 <code>BEDROCK_AGENTCORE_DP_ENDPOINT</code> 只接受 <code>amazonaws.com(.cn)</code> 域名，无法指向内网 ALB。</li>
+<li>SDK 自带的 <code>BEDROCK_AGENTCORE_DP_ENDPOINT</code> 只接受 <code>amazonaws.com(.cn)</code> 域名，并且和上一条一样作用于整个数据面；签名也仍按 <code>bedrock-agentcore</code>，API Gateway 不认。</li>
 </ul>
-<p>因此只能在 SDK 内部按<strong>操作名</strong>判断：21 个 Memory 操作改写 scheme / host / port（保留原路径和查询串），其余请求原样发出。开关只有 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> 一个，不设时 SDK 什么都不做，同一个镜像可以同时用于 global 区和中国区。</p>
-<h3 id="用-sts-预签名证明身份">用 STS 预签名证明身份</h3>
-<p>客户端用 SigV4 给 <code>bedrock-agentcore</code> 签名，但自建服务拿不到调用方的密钥，无法验签。可选方案对比：</p>
+<p>因此只能在 SDK 内部按<strong>操作名</strong>判断：21 个 Memory 操作改写 scheme / host / port、加上 endpoint 的路径前缀（<code>/prod</code>），并改为按 <code>execute-api</code> 签名；其余请求原样发出。开关只有 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> 一个，不设时 SDK 什么都不做，同一个镜像可以同时用于 global 区和中国区。</p>
+<h3 id="用私有-api-gateway-做-iam-认证">用私有 API Gateway 做 IAM 认证</h3>
+<p>客户端用 SigV4 签名，但自建服务拿不到调用方的密钥，自己验不了签。可选方案对比：</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -621,7 +633,7 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 </thead>
 <tbody>
 <tr>
-<td>服务端验 SigV4</td>
+<td>服务端自己验 SigV4</td>
 <td>需要调用方的 secret key，做不到</td>
 </tr>
 <tr>
@@ -633,12 +645,16 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <td>VPC 内任何主机都能读写所有记忆</td>
 </tr>
 <tr>
-<td><strong>预签名 STS <code>GetCallerIdentity</code></strong>（Vault AWS auth 的做法）</td>
-<td>复用调用方已有的 IAM 凭证，不需要新增权限；服务端让 STS 代为验签，得到调用方 ARN</td>
+<td>预签名 STS <code>GetCallerIdentity</code>（本方案早期版本的做法）</td>
+<td>服务要自己实现验证、缓存和允许列表；预签名 URL 有重放窗口、不绑定受众；不评估 IAM 策略</td>
+</tr>
+<tr>
+<td><strong>私有 API Gateway + <code>AWS_IAM</code> 授权</strong>（当前实现）</td>
+<td>由 API Gateway 验 SigV4、评估资源策略和调用方的身份策略；服务里没有认证代码。代价是多一个托管组件（按请求计费）和一个接口终端节点</td>
 </tr>
 </tbody>
 </table></div>
-<p>选了最后一种。它证明的是"调用方持有某个 IAM 身份的凭证"，不评估 IAM 策略，局限见 <a href="#security">安全</a>。</p>
+<p>选了最后一种。SDK 只需把 Memory 请求的签名服务名改成 <code>execute-api</code>，仍用调用方自己的凭证。授权粒度是"能否调用这个 API"，不区分 memory / actor，见 <a href="#security">安全</a>。</p>
 <h3 id="一个-aurora-承载全部">一个 Aurora 承载全部</h3>
 <p>关系数据、向量和任务队列都放在同一个 Aurora PostgreSQL 17（自带 pgvector）里，不引入 SQS、OpenSearch、DynamoDB：</p>
 <ul>
@@ -658,7 +674,7 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <h2 id="walkthrough"><span class="num">4</span>代码走读</h2>
 <h3 id="routing">4.1 客户端路由（Python）</h3>
 <p><strong>要解决的问题</strong>：agent 里 <code>boto3.client("bedrock-agentcore").create_event(...)</code> 默认发往 <code>bedrock-agentcore.&lt;region&gt;.amazonaws.com.cn</code>，而中国区没有这个操作。要把它转到自建服务，同时让 <code>get_workload_access_token</code>（Identity）等调用照常发往原生端点，并且客户代码不用改。</p>
-<p><strong>原理</strong>：botocore 每次发请求都会依次触发 <code>provide-client-params</code> → <code>before-parameter-build</code> → … → <code>before-sign</code> → 签名 → <code>before-send</code>。挂在 <code>before-sign.&lt;service&gt;</code> 上的处理函数能拿到已经构造好的 <code>AWSRequest</code>、<strong>操作名</strong>和 <code>request_signer</code>，可以改 URL、加请求头。改完之后请求仍会按 <code>bedrock-agentcore</code> 做 SigV4 签名，自建服务不验这个签名，改看身份头。</p>
+<p><strong>原理</strong>：botocore 每次发请求都会依次触发 <code>provide-client-params</code> → <code>before-parameter-build</code> → … → <code>before-sign</code> → 签名 → <code>before-send</code>。挂在 <code>before-sign.&lt;service&gt;</code> 上的处理函数能拿到已经构造好的 <code>AWSRequest</code>、<strong>操作名</strong>和 <code>request_signer</code>，可以改 URL，也可以改请求上下文里的签名参数。处理函数把 Memory 请求的签名服务名改成 <code>execute-api</code>，之后 botocore 用调用方自己的凭证做 SigV4 签名，由 API Gateway 验签。</p>
 <p><strong>关键代码</strong></p>
 <p><code>sdk/agentcore_cn/_routing.py</code>：路由表按服务名分开（<code>DATA_PLANE_OPERATIONS</code> 16 个、<code>CONTROL_PLANE_OPERATIONS</code> 5 个，合成 <code>_ROUTES</code>），所以同名操作不会跨服务误判。</p>
 <div class="codeblock"><pre><code class="language-python"># _routing.py:_make_handler
@@ -666,21 +682,14 @@ def handler(request, operation_name=None, request_signer=None, region_name=None,
     endpoint = os.environ.get(ENDPOINT_ENV)                 # 每次请求都读：没设就完全不生效
     if not endpoint or operation_name not in operations:
         return                                              # 非 Memory 操作：原样发往原生端点
-    request.url = _rewrite(request.url, endpoint)           # 只换 scheme/host/port，加可选路径前缀
-    credentials = getattr(request_signer, &quot;_credentials&quot;, None)   # botocore 私有属性
-    if credentials is not None:
-        region = region_name or getattr(request_signer, &quot;_region_name&quot;, None) or &quot;cn-north-1&quot;
-        request.headers[IDENTITY_HEADER] = _identity_header(credentials, region)
-</code></pre></div>
-<div class="codeblock"><pre><code class="language-python"># _routing.py:_identity_header —— 用本次请求的凭证预签名 STS GetCallerIdentity
-request = AWSRequest(method=&quot;GET&quot;, url=f&quot;https://{_sts_host(region)}/?Action=GetCallerIdentity&amp;Version=2011-06-15&quot;)
-SigV4QueryAuth(frozen, &quot;sts&quot;, region, expires=900).add_auth(request)
-value = base64.b64encode(json.dumps({&quot;url&quot;: request.url, &quot;headers&quot;: {}}).encode()).decode()
-# 按 (access_key, region) 缓存 600 秒（URL 900 秒有效，提前刷新）
+    request.url = _rewrite(request.url, endpoint)           # 换 scheme/host/port，加路径前缀（/prod）
+    # before-sign 之后 botocore 才从请求上下文读签名服务名：改为按 API Gateway 签名
+    request.context.setdefault(&quot;signing&quot;, {})[&quot;signing_name&quot;] = SIGNING_NAME   # &quot;execute-api&quot;
 </code></pre></div>
 <ul>
-<li><code>_rewrite</code>：目标 endpoint 的 path 去掉末尾 <code>/</code> 后作为前缀拼到原路径前面；query 和 fragment 保持不变。服务端因此只要照原生 API 的路径实现路由即可。</li>
-<li><code>_sts_host</code>：<code>cn-</code> 开头的区域用 <code>sts.&lt;region&gt;.amazonaws.com.cn</code>，否则用 <code>sts.&lt;region&gt;.amazonaws.com</code>。</li>
+<li><code>_rewrite</code>：目标 endpoint 的 path 去掉末尾 <code>/</code> 后作为前缀拼到原路径前面（<code>MemoryEndpoint</code> 的前缀是 stage <code>/prod</code>）；query 和 fragment 保持不变。服务端因此只要照原生 API 的路径实现路由即可。</li>
+<li><code>_bare_memory_id</code>：数据面的 memoryId 可以是完整 ARN，botocore 会把其中的 <code>/</code> 编码成 <code>%2F</code> 放进路径；API Gateway 会解码它，所以 SDK 把 <code>/memories/&lt;ARN&gt;/...</code> 改成 <code>/memories/&lt;memoryId&gt;/...</code>（取 ARN 最后一段）。</li>
+<li>不加任何额外请求头，也不加 SDK 自己的凭证；签名用的就是 boto3 解析到的调用方凭证（Runtime 里是执行角色）。</li>
 </ul>
 <p><strong>零改动是怎么做到的</strong>：</p>
 <ol>
@@ -697,46 +706,85 @@ value = base64.b64encode(json.dumps({&quot;url&quot;: request.url, &quot;headers
 </ul>
 <p><strong>做不到与风险</strong></p>
 <ul>
-<li>只覆盖 botocore（Python）。其他语言（TypeScript 等）、自己用 requests 拼 HTTP 的代码都需要自行改写 URL 并附带身份头。</li>
+<li>只覆盖 botocore（Python）。其他语言（TypeScript 等）、自己用 requests 拼 HTTP 的代码都需要自行改写 URL，并按 <code>execute-api</code> 做 SigV4 签名。</li>
 <li>只对 <code>install()</code> 之后创建的 client 生效。走 <code>.pth</code> 时解释器一启动就装好了；如果环境禁用了 <code>.pth</code>、改为手动 install，就必须在创建 client 之前调用。</li>
-<li>依赖 botocore 内部实现：事件名 <code>before-sign.&lt;service&gt;</code>、处理函数的 kwargs（<code>operation_name</code> / <code>request_signer</code> / <code>region_name</code>）、私有属性 <code>request_signer._credentials</code> / <code>_region_name</code>、<code>botocore.handlers.BUILTIN_HANDLERS</code>、<code>boto3.DEFAULT_SESSION._session</code>。botocore 大版本升级后必须跑回归测试。</li>
-<li>身份头的安全局限（明文 HTTP 下可被重放、没有绑定受众）见 <a href="#security">安全</a>。</li>
+<li>依赖 botocore 内部实现：事件名 <code>before-sign.&lt;service&gt;</code>、处理函数的 kwargs（<code>operation_name</code>）、签名器在 <code>before-sign</code> 之后读取 <code>request.context["signing"]["signing_name"]</code>、<code>botocore.handlers.BUILTIN_HANDLERS</code>、<code>boto3.DEFAULT_SESSION._session</code>。botocore 大版本升级后必须跑回归测试。</li>
 </ul>
-<p><strong>怎么测</strong>：<code>sdk/tests/test_routing.py</code>——<code>test_memory_data_plane_is_rerouted</code> / <code>test_memory_control_plane_is_rerouted</code>（URL 被改写、带合法的 STS 预签名头）、<code>test_query_string_is_kept</code>、<code>test_non_memory_operations_stay_native</code>、<code>test_disabled_without_endpoint</code>、<code>test_global_region_uses_global_sts</code>。</p>
-<h3 id="auth">4.2 身份校验 <code>auth.py</code></h3>
-<p><strong>要解决的问题</strong>：在拿不到调用方密钥的前提下，确认请求来自哪个 IAM 身份，并只放行允许的身份。</p>
-<p><strong>原理</strong>：客户端用自己的凭证预签名一个 STS <code>GetCallerIdentity</code> 请求。服务端替它把这个请求发给 STS：签名有效时 STS 返回调用方 ARN，否则返回 403。服务端拿到 ARN 后用通配允许列表判断是否放行。</p>
-<p><strong>关键代码</strong>（<code>components/memory/agentcore_cn_memory/auth.py:Authenticator</code>）</p>
-<div class="codeblock"><pre><code class="language-python">_STS_HOST = re.compile(r&quot;^sts(\.[a-z0-9-]+)?\.amazonaws\.com(\.cn)?$&quot;)
-
-def _call_sts(self, header):
-    doc = json.loads(base64.b64decode(header)); url = doc[&quot;url&quot;]
-    parts = urlsplit(url); query = parse_qs(parts.query)
-    if parts.scheme != &quot;https&quot; or not _STS_HOST.match(parts.hostname or &quot;&quot;) \
-            or query.get(&quot;Action&quot;) != [&quot;GetCallerIdentity&quot;]:
-        raise AccessDeniedException(&quot;Caller identity must be a presigned sts:GetCallerIdentity URL&quot;)
-    response = self.http.get(url, headers=doc.get(&quot;headers&quot;) or {})     # httpx，5 秒超时，不跟随重定向
-    ...  # 非 200 → &quot;signature rejected&quot;；解析 XML 中的 &lt;Arn&gt;
-
-def _allowed(self, arn):
-    patterns = self.settings.allowed_principals or [f&quot;arn:*:*::{self.settings.account_id}:*&quot;]
-    return any(fnmatch.fnmatchcase(arn, p) for p in patterns)
+<p><strong>怎么测</strong>：<code>sdk/tests/test_routing.py</code>——<code>test_memory_data_plane_is_rerouted</code>（URL 被改写、签名范围是 <code>execute-api</code>、没有额外身份头）、<code>test_memory_control_plane_is_rerouted</code>、<code>test_memory_arn_in_path_becomes_bare_id</code>、<code>test_query_string_is_kept</code>、<code>test_non_memory_operations_stay_native</code>（仍按 <code>bedrock-agentcore</code> 签名）、<code>test_disabled_without_endpoint</code>、<code>test_ingest_data_is_rerouted</code>。</p>
+<h3 id="auth">4.2 入口与认证：私有 API Gateway</h3>
+<p><strong>要解决的问题</strong>：在服务拿不到调用方密钥的前提下，确认请求来自哪个 IAM 身份、是否允许调用，并且不让 VPC 内其他主机绕过这一步直接访问服务。</p>
+<p><strong>原理</strong>：入口是一个私有 REST API（<code>infra/lib/memory-stack.ts</code>），所有方法都是 <code>AWS_IAM</code> 授权。API Gateway 验证请求的 SigV4 签名，再评估 API 的资源策略和调用方的身份策略；都允许时才经 VPC link 转发到内网 NLB，再到 api 任务。服务本身没有认证代码。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>层</th>
+<th>配置</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>execute-api</code> 接口终端节点</td>
+<td>部署 VPC 的私有子网；私有 DNS 关闭；安全组只放行 VPC CIDR 的 443</td>
+<td>私有 API 只能经它访问；私有 DNS 关闭，所以共享 VPC 里其他 <code>execute-api</code> 调用不受影响，调用方用带终端节点 ID 的主机名（<code>MemoryEndpoint</code>）</td>
+</tr>
+<tr>
+<td>资源策略</td>
+<td>Allow <code>execute-api:Invoke</code>：<code>aws:SourceVpce</code> = 该终端节点 <strong>且</strong> <code>aws:PrincipalArn</code> ArnLike <code>memoryAllowedPrincipals</code> 中任一项；Deny：<code>aws:SourceVpce</code> 不是该终端节点</td>
+<td>只放行列出的角色，且只能从本 VPC 的终端节点来（默认拒绝）</td>
+</tr>
+<tr>
+<td>身份策略</td>
+<td>调用方角色自己要有 <code>execute-api:Invoke</code>，资源为 <code>&lt;MemoryApiArn&gt;/prod/*/*</code></td>
+<td>同账号下资源策略已经能放行，但示例统一要求调用方角色也带这条权限（验收主机角色由 CDK 自动加上）</td>
+</tr>
+<tr>
+<td>方法授权</td>
+<td><code>{proxy+}</code> ANY，<code>AWS_IAM</code></td>
+<td>每个请求都验 SigV4</td>
+</tr>
+<tr>
+<td>集成</td>
+<td>HTTP_PROXY，VPC link → 内网 NLB（TCP 8080）→ api 任务</td>
+<td>API Gateway 到任务是 VPC 内的 HTTP</td>
+</tr>
+<tr>
+<td>NLB 安全组</td>
+<td>没有入站规则；<code>EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic=off</code></td>
+<td>只有 VPC link（PrivateLink）流量能进；VPC 内其他主机连不上 NLB</td>
+</tr>
+<tr>
+<td>任务安全组</td>
+<td>8080 只放行 NLB 安全组</td>
+<td>任务只接 NLB 的流量</td>
+</tr>
+<tr>
+<td>调用方传递</td>
+<td>集成请求参数把 <code>$context.identity.userArn</code> 写入请求头 <code>X-AgentCore-CN-Caller</code>（覆盖客户端自带的同名头）</td>
+<td>服务只用它写审计日志（<code>app.py:_audit_middleware</code>），不据此做授权</td>
+</tr>
+</tbody>
+</table></div>
+<div class="codeblock"><pre><code class="language-ts">// memory-stack.ts（节选）
+invoke(iam.Effect.ALLOW, { StringEquals: { 'aws:SourceVpce': endpoint.vpcEndpointId }, ArnLike: { 'aws:PrincipalArn': allowedPrincipals } }),
+invoke(iam.Effect.DENY, { StringNotEquals: { 'aws:SourceVpce': endpoint.vpcEndpointId } }),
+...
+'integration.request.header.X-AgentCore-CN-Caller': 'context.identity.userArn',
 </code></pre></div>
 <ul>
-<li>先校验 URL（必须是 https、主机必须是 STS、Action 必须是 GetCallerIdentity），防止服务被诱导去访问任意 URL（SSRF）。</li>
-<li><code>authenticate()</code> 用请求头的 SHA-256 作缓存键，<strong>只缓存放行的结果</strong>，有效期 300 秒；被拒的请求每次都会重新调 STS。</li>
-<li><strong>默认拒绝</strong>：允许列表为空时拒绝所有调用方（服务启动时打印 warning）。CDK 在非 <code>testMode</code> 下要求必须传 <code>memoryAllowedPrincipals</code>，否则 synth 报错；开启验收主机时自动追加它的角色；只有 <code>testMode</code> 且未传时才注入 <code>arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/*</code>（<code>memory-stack.ts</code>）。</li>
-<li><code>app.py:create_app.authenticate</code> 中间件对除 <code>/ping</code> 外的所有路径执行认证，失败时返回 <code>AccessDeniedException</code>（403）。<code>MEMORY_AUTH_DISABLED=true</code> 时直接返回 <code>anonymous</code>，只能用于本地 docker compose。</li>
+<li><strong>默认拒绝</strong>：<code>memoryAllowedPrincipals</code> 是逗号分隔的 IAM 角色 ARN（<code>arn:aws-cn:iam::&lt;account-id&gt;:role/&lt;name&gt;</code>，可以用通配）。非 <code>testMode</code> 下必须传，否则 synth 报错；只有 <code>testMode</code> 且未传时才用 <code>arn:aws-cn:iam::&lt;account-id&gt;:role/*</code>。开启验收主机时自动追加它的角色 ARN。</li>
+<li><code>aws:PrincipalArn</code> 对 assumed-role 会话取的是<strong>角色</strong> ARN，所以列表里写角色 ARN，不写 <code>assumed-role/.../*</code>。IAM 用户也可以，写 <code>arn:aws-cn:iam::&lt;account-id&gt;:user/&lt;name&gt;</code>。</li>
+<li>被拒的请求由 API Gateway 直接返回 403，不会到达服务，也不会出现在服务的审计日志里。</li>
+<li><code>/ping</code> 供 NLB 健康检查使用（直接访问任务，不经 API Gateway）。经 API Gateway 时 <code>{proxy+}</code> 也会匹配 <code>/prod/ping</code>，同样要 SigV4 签名和 IAM 放行，没有匿名入口。</li>
 </ul>
-<p><strong>能做到</strong>：不新增 IAM 权限（<code>sts:GetCallerIdentity</code> 不需要授权），Runtime 执行角色不用改；支持任意 IAM 身份类型（assumed-role、IAM 用户）；可以用通配把访问收紧到具体的 Runtime 执行角色。</p>
+<p><strong>能做到</strong>：服务里没有认证代码和缓存；签名、过期、重放保护都由 API Gateway 的 SigV4 校验负责；可以用 IAM 策略（资源策略 + 身份策略）限定调用方；VPC 内其他主机绕不过 API Gateway。</p>
 <p><strong>做不到与风险</strong></p>
 <ul>
-<li><strong>不评估 IAM 策略</strong>：放行之后，调用方可以访问这个服务里的<strong>所有</strong> memory、所有 actor。<code>request.state.caller</code> 只用于审计日志（见 <a href="deploy.html#ops">日志</a>），业务代码不按调用方区分权限。</li>
-<li>api 任务必须能出站访问 <code>sts.&lt;region&gt;.amazonaws.com.cn</code>（NAT 或 STS VPC endpoint）。STS 不可用时所有请求都会被拒（缓存命中的除外）。</li>
-<li>正则也接受 global 分区的 STS（<code>sts.amazonaws.com</code>、<code>sts.&lt;region&gt;.amazonaws.com</code>）。如果允许列表配成 <code>arn:*:*::...</code> 这种跨分区通配，global 账号的身份理论上也能通过，所以允许列表里的分区要写死为 <code>aws-cn</code>。</li>
-<li>重放窗口、受众绑定等问题见 <a href="#security">安全</a>。</li>
+<li><strong>授权粒度是整个 API</strong>：放行之后，调用方可以访问这个服务里的<strong>所有</strong> memory、所有 actor，包括控制面的 DeleteMemory。<code>bedrock-agentcore:*</code> 的 action / 资源级权限不生效；资源策略里的 <code>execute-api:Invoke</code> 资源可以按 stage / 方法 / 路径收紧（例如只允许 <code>POST /memories/*/retrieve</code>），但示例没有这样做，也没有按 memoryId 或 actorId 授权的能力（路径里的 memoryId 可以写进资源 ARN，actorId 在请求体里时无法用 IAM 区分）。</li>
+<li>API Gateway 的访问日志 / 执行日志没有开（需要账号级的 API Gateway CloudWatch 角色，示例不改账号级设置）；被拒的请求只能在 API Gateway 指标（4XXError）里看到，看不到是谁。</li>
+<li>运行时依赖 API Gateway 和接口终端节点；API Gateway 有自己的配额（例如 29 秒集成超时、10 MB 负载），与原生 Memory 的限制不完全一致。</li>
 </ul>
-<p><strong>怎么测</strong>：<code>components/memory/tests/test_auth.py</code>——<code>test_valid_identity_is_cached</code>、<code>test_rejects_non_sts_urls</code>（参数化的非 STS 主机 / http / 其他 Action）、<code>test_rejects_bad_signature_and_missing_header</code>、<code>test_default_allows_same_account_only</code>、<code>test_allowlist_patterns</code>。端到端测试在 <code>conftest.py</code> 里通过真实的 agentcore-cn 发请求。</p>
+<p><strong>怎么测</strong>：<code>infra/test/app.test.ts</code>——<code>memory API is private, IAM-authorized and reachable only through this VPC endpoint</code>（PRIVATE 端点、<code>AWS_IAM</code>、资源策略含 <code>aws:SourceVpce</code> 和允许的角色、终端节点私有 DNS 关闭、NLB 无入站规则且对 PrivateLink 流量不执行入站规则）、<code>fail closed: the caller allow list is required outside testMode</code>；<code>components/memory/tests/test_hardening.py:test_audit_uses_caller_set_by_api_gateway</code>（审计日志使用 <code>X-AgentCore-CN-Caller</code>）。</p>
 <h3 id="api">4.3 API 服务 <code>app.py</code> + <code>service.py</code></h3>
 <p><strong>要解决的问题</strong>：让未修改的 botocore 客户端把自建服务当成原生端点：路径、参数、返回结构、状态码、错误码和 ID 格式都要一致。</p>
 <p><strong>原理</strong>：每个 FastAPI 路由对应 service model 中的一条 restJson1 绑定（<code>requestUri</code> + HTTP 方法），业务逻辑放在 <code>MemoryService</code>，同步的数据库 / mem0 调用通过 <code>run_in_threadpool</code> 执行。</p>
@@ -837,12 +885,12 @@ def _allowed(self, arn):
 </tr>
 <tr>
 <td>健康检查（非 AgentCore API）</td>
-<td><code>GET /ping</code> → <code>{"status":"Healthy"}</code>，不认证</td>
+<td><code>GET /ping</code> → <code>{"status":"Healthy"}</code>，供 NLB 健康检查，不写审计日志</td>
 <td>200</td>
 </tr>
 </tbody>
 </table></div>
-<p><strong>路径里的 <code>%2F</code></strong>：actorId 可以带 <code>/</code>，数据面的 memoryId 可以是完整 ARN。Starlette 按解码后的路径做路由，编码的斜杠会把一个参数拆成两段。<code>_KeepEncodedSlashes</code>（ASGI 包装）用 <code>raw_path</code> 重新生成 <code>path</code>，把 <code>%2F</code> 双重转义；<code>call()</code> 再对参数 <code>unquote</code>，并用 <code>serde.memory_id_of</code> 把 ARN 截成 memoryId（<code>rsplit(":memory/", 1)[-1]</code>）。</p>
+<p><strong>路径里的 <code>%2F</code></strong>：actorId 可以带 <code>/</code>，数据面的 memoryId 可以是完整 ARN（经 agentcore-cn 时 SDK 已改成裸 id，见 <a href="#routing">4.1</a>；服务仍两种都接受）。Starlette 按解码后的路径做路由，编码的斜杠会把一个参数拆成两段。<code>_KeepEncodedSlashes</code>（ASGI 包装）用 <code>raw_path</code> 重新生成 <code>path</code>，把 <code>%2F</code> 双重转义；<code>call()</code> 再对参数 <code>unquote</code>，并用 <code>serde.memory_id_of</code> 把 ARN 截成 memoryId（<code>rsplit(":memory/", 1)[-1]</code>）。</p>
 <p><strong>ID 格式</strong>（SDK / botocore 会校验，<code>serde.py</code>、<code>strategies.py</code>、<code>engine.py</code>）</p>
 <div class="table-wrap"><table>
 <thead>
@@ -891,7 +939,7 @@ def _allowed(self, arn):
 </tbody>
 </table></div>
 <p>名称（memory 和策略）都要匹配 <code>[a-zA-Z][a-zA-Z0-9_]{0,47}</code>；<code>eventExpiryDuration</code> 取 3–365。</p>
-<p><strong>错误</strong>（<code>errors.py</code>）：响应体为 <code>{"message": ..., "__type": &lt;code&gt;}</code>，同时带 <code>x-amzn-ErrorType: &lt;code&gt;</code> 头，botocore 据此映射成同名的 <code>ClientError</code>。实际使用的错误类型有 <code>ValidationException</code>（400）、<code>ResourceNotFoundException</code>（404）、<code>AccessDeniedException</code>（403），未捕获的异常一律返回 <code>ServiceException</code>（500）。</p>
+<p><strong>错误</strong>（<code>errors.py</code>）：响应体为 <code>{"message": ..., "__type": &lt;code&gt;}</code>，同时带 <code>x-amzn-ErrorType: &lt;code&gt;</code> 头，botocore 据此映射成同名的 <code>ClientError</code>。实际使用的错误类型有 <code>ValidationException</code>（400）、<code>ResourceNotFoundException</code>（404），未捕获的异常一律返回 <code>ServiceException</code>（500）。认证 / 授权失败的 403 由 API Gateway 返回，不经过服务。</p>
 <div class="callout warn"><b>重名 CreateMemory 返回 ValidationException</b>
 <p><code>service.create_memory</code> 遇到重名时抛出 <code>ValidationException("Memory with name … already exists")</code>，不是 <code>ConflictException</code>。原因是 SDK 的 <code>create_or_get_memory</code> 只认这个错误码，认到后会回退到 <code>list_memories</code>（中国区实测时踩过）。<code>errors.py</code> 里定义了 <code>ConflictException</code>、<code>ServiceQuotaExceededException</code>，但目前没有使用。</p>
 </div>
@@ -1287,11 +1335,11 @@ RETURNING *
 </tr>
 <tr>
 <td>认证与授权</td>
-<td>预签名 STS 身份 + ARN 允许列表；<strong>不评估 IAM 策略</strong>，被放行的调用方可以访问所有 memory</td>
+<td>私有 API Gateway <code>AWS_IAM</code>：SigV4 验签 + 资源策略（角色 ARN 列表、限定 VPC 终端节点）+ 调用方身份策略；授权粒度是整个 API，被放行的调用方可以访问所有 memory</td>
 </tr>
 <tr>
 <td>网络</td>
-<td>内网 ALB，HTTPS 443（不配证书时 HTTP 80，仅验证）；Runtime <strong>必须</strong>使用 VPC 网络模式（见下文<a href="#network">网络接入</a>）</td>
+<td>私有 API Gateway（经部署 VPC 内的 <code>execute-api</code> 接口终端节点，HTTPS 443）→ VPC link → 内网 NLB → api 任务；Runtime <strong>必须</strong>使用 VPC 网络模式（见下文<a href="#network">网络接入</a>）</td>
 </tr>
 <tr>
 <td>存储 / 加密</td>
@@ -1331,11 +1379,11 @@ RETURNING *
 </tr>
 <tr>
 <td>跨账号访问</td>
-<td>未测试（允许列表可以写其他账号的角色 ARN，但示例只验证了同账号）</td>
+<td>未测试（<code>memoryAllowedPrincipals</code> 可以写其他账号的角色 ARN，但调用方还必须在部署 VPC 内经该终端节点访问；示例只验证了同账号）</td>
 </tr>
 <tr>
 <td>可观测</td>
-<td>CloudWatch Logs（api / worker 各一个日志组，保留 1 个月）、Container Insights、ALB / Aurora 指标；Runtime 侧的 span 照常进入 <code>aws/spans</code></td>
+<td>CloudWatch Logs（api / worker 各一个日志组，保留 1 个月）、Container Insights、API Gateway / NLB / Aurora 指标（API Gateway 访问日志未开）；Runtime 侧的 span 照常进入 <code>aws/spans</code></td>
 </tr>
 <tr>
 <td>可用性</td>
@@ -1344,7 +1392,7 @@ RETURNING *
 </tbody>
 </table></div>
 <h3 id="network">网络接入：Runtime 必须用 VPC 模式</h3>
-<p>本方案的 Memory 服务挂在<strong>内网 ALB</strong> 后面，地址是 VPC 私有地址，PUBLIC 模式的 Runtime 访问不到，所以 Runtime 必须改为 VPC 网络模式（私有子网，安全组允许访问 ALB 的 443 端口，HTTP 验证部署时为 80）。可选的接入方式：</p>
+<p>本方案的 Memory 入口是<strong>私有 API Gateway</strong>，只能经部署 VPC 内的 <code>execute-api</code> 接口终端节点访问（<code>MemoryEndpoint</code> 的主机名只在这个 VPC 内可解析），PUBLIC 模式的 Runtime 访问不到，所以 Runtime 必须改为 VPC 网络模式（部署 VPC 的私有子网，安全组允许出站到 VPC CIDR 的 443，即终端节点）。可选的接入方式：</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -1355,19 +1403,14 @@ RETURNING *
 </thead>
 <tbody>
 <tr>
-<td>(a) 内网 ALB + Runtime VPC 模式（<strong>当前实现，推荐</strong>）</td>
-<td>CDK 默认；ALB <code>internetFacing: false</code>，安全组只放行 VPC CIDR</td>
-<td>攻击面最小：服务不出 VPC，身份头不经过公网；代价是 Runtime 要配置 VPC 网络模式</td>
+<td>(a) 私有 API Gateway（<code>AWS_IAM</code>）+ VPC link + 内网 NLB，Runtime VPC 模式（<strong>当前实现</strong>）</td>
+<td>CDK 默认；API Gateway 端点类型 PRIVATE，资源策略限定本 VPC 终端节点和列出的角色；NLB 只接 VPC link 流量</td>
+<td>服务不出 VPC；由 API Gateway 验 SigV4 和评估 IAM；代价是 Runtime 要配置 VPC 网络模式，并多了 API Gateway（按请求计费）和接口终端节点（按小时计费）</td>
 </tr>
 <tr>
-<td>(b) 面向公网的 ALB</td>
-<td>把 ALB 改成 internet-facing，Runtime 保持 PUBLIC 模式</td>
-<td><strong>不推荐</strong>：Memory 内容和身份头会经过公网（不配证书时还是明文），截获的预签名 URL 可在约 20 分钟内被重放（见<a href="#security">安全</a>）；真要这样做至少要加 HTTPS、WAF 和来源限制</td>
-</tr>
-<tr>
-<td>(c) API Gateway（IAM / SigV4 认证）+ VPC Link → 内网 ALB</td>
-<td>API Gateway 用 IAM 授权验 SigV4，再经 VPC Link 转发到内网 ALB</td>
-<td>Runtime 可以保持 PUBLIC 模式，可以用 IAM 策略限定调用方；代价是多一个组件，客户端路由要改为按 <code>execute-api</code> 签 SigV4。<strong>未实现</strong>，作为后续选项</td>
+<td>(b) 区域（REGIONAL）API Gateway，Runtime 保持 PUBLIC 模式</td>
+<td>端点类型改为 REGIONAL，其余不变</td>
+<td>入口可从公网访问（仍要 SigV4 + IAM），Memory 内容经公网 HTTPS 传输；<strong>未实现</strong>，需要自行评估并至少加 WAF 和资源策略来源限制</td>
 </tr>
 </tbody>
 </table></div>
@@ -1499,7 +1542,7 @@ RETURNING *
 <li>在中国区测试环境跑 <code>tests/live/memory_strategies_probe.py</code> 和一轮 Strands Runtime 验收后，再升级生产。</li>
 </ol>
 <h3 id="botocore-钩子">botocore 钩子</h3>
-<p><code>agentcore-cn</code> 依赖的 botocore 内部实现见 <a href="#routing">4.1</a>。升级 boto3 / botocore 时要运行 <code>sdk/tests/test_routing.py</code>，并在 Runtime 里打开 botocore 调试日志，确认 Memory 请求发往 ALB、其他请求发往原生端点。</p>
+<p><code>agentcore-cn</code> 依赖的 botocore 内部实现见 <a href="#routing">4.1</a>。升级 boto3 / botocore 时要运行 <code>sdk/tests/test_routing.py</code>，并在 Runtime 里打开 botocore 调试日志，确认 Memory 请求发往 <code>MemoryEndpoint</code>（签名服务名 <code>execute-api</code>）、其他请求发往原生端点。</p>
 <h3 id="其他">其他</h3>
 <p><code>pyproject.toml</code> 对 FastAPI、uvicorn、psycopg 3 / psycopg-pool、openai、boto3、httpx 都锁定了精确版本（<code>==</code>，如 <code>fastapi==0.163.1</code>、<code>openai==3.51.0</code>、<code>boto3==1.44.3</code>），镜像按 <code>requirements.lock</code> 安装完整依赖树。lock 用 <code>uv pip compile --exclude-newer &lt;截止日期&gt;</code> 生成，只取截止日期（约一周前）之前发布的版本，国内 PyPI 镜像通常已同步；升级任何依赖都要重新生成 lock 并跑测试。<code>llm.py</code> 依赖 openai 客户端的重试配置 <code>OpenAI(max_retries=2)</code>，并读取响应里的 token 用量字段（<code>usage.prompt_tokens</code> / <code>completion_tokens</code>）记日志；升级 openai 后要确认这些参数和字段名没变。Aurora 引擎固定为 PostgreSQL 17.7（<code>foundation-stack.ts</code>），pgvector 随引擎提供。</p>
 <h2 id="config"><span class="num">8</span>配置参考</h2>
@@ -1526,17 +1569,7 @@ RETURNING *
 <tr>
 <td><code>MEMORY_ACCOUNT_ID</code></td>
 <td><code>000000000000</code></td>
-<td>ARN 中的账号，也是默认允许列表的账号；CDK 自动注入</td>
-</tr>
-<tr>
-<td><code>MEMORY_ALLOWED_PRINCIPALS</code></td>
-<td>空 = 全部拒绝</td>
-<td>逗号分隔的 fnmatch 通配，如 <code>arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/&lt;RuntimeRole&gt;/*</code></td>
-</tr>
-<tr>
-<td><code>MEMORY_AUTH_DISABLED</code></td>
-<td><code>false</code></td>
-<td>只能用于本地开发</td>
+<td>ARN 中的账号；CDK 自动注入</td>
 </tr>
 <tr>
 <td><code>LLM_PROVIDER</code></td>
@@ -1616,10 +1649,11 @@ RETURNING *
 <tr>
 <td><code>HOST</code></td>
 <td><code>127.0.0.1</code></td>
-<td>api 监听地址；容器镜像里设为 <code>0.0.0.0</code>，由内网 ALB 和安全组控制访问</td>
+<td>api 监听地址；容器镜像里设为 <code>0.0.0.0</code>，由安全组控制访问（只放行 NLB）</td>
 </tr>
 </tbody>
 </table></div>
+<p>服务没有认证相关的环境变量：认证在 API Gateway 完成。服务读取 API Gateway 写入的请求头 <code>X-AgentCore-CN-Caller</code>，只用于审计日志。</p>
 <h3 id="客户端agent-侧环境变量">客户端（agent 侧）环境变量</h3>
 <div class="table-wrap"><table>
 <thead>
@@ -1633,7 +1667,7 @@ RETURNING *
 <tr>
 <td><code>AGENTCORE_CN_MEMORY_ENDPOINT</code></td>
 <td>agent 进程</td>
-<td>自建服务地址，即 CDK 输出的 <code>&lt;MemoryEndpoint&gt;</code>，可以带路径前缀；未设置时不做任何路由</td>
+<td>自建服务地址，即 CDK 输出的 <code>&lt;MemoryEndpoint&gt;</code>（<code>https://&lt;rest-api-id&gt;-&lt;vpce-id&gt;.execute-api.&lt;region&gt;.amazonaws.com.cn/prod</code>，带 stage 路径前缀）；未设置时不做任何路由</td>
 </tr>
 <tr>
 <td><code>AGENTCORE_CN_AUTOLOAD</code></td>
@@ -1705,23 +1739,13 @@ RETURNING *
 </tr>
 <tr>
 <td><code>memoryAllowedPrincipals</code></td>
-<td>必填（<code>testMode</code> 下默认 <code>arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/*</code>）</td>
-<td>映射到 <code>MEMORY_ALLOWED_PRINCIPALS</code>，并自动追加验收主机角色；默认拒绝</td>
-</tr>
-<tr>
-<td><code>allowPlainHttp</code></td>
-<td><code>false</code></td>
-<td>没有证书参数时必须设为 <code>true</code> 才允许 HTTP 80（仅验证）；<code>testMode</code> 不要求</td>
-</tr>
-<tr>
-<td><code>memoryCertificateArn</code> / <code>memoryDomainName</code></td>
-<td>空 / 空</td>
-<td>两个一起设置：ALB 只监听 HTTPS 443（TLS 1.2+），为该域名建私有托管区，<code>MemoryEndpoint</code> 为 <code>https://&lt;域名&gt;</code>；只设一个时 synth 报错；都不设时为 HTTP 80（仅验证，synth 有警告）</td>
+<td>必填（只有 <code>testMode</code> 下未传时默认 <code>arn:aws-cn:iam::&lt;account-id&gt;:role/*</code>）</td>
+<td>逗号分隔的 IAM 角色 ARN（<code>arn:aws-cn:iam::&lt;account-id&gt;:role/&lt;name&gt;</code>，可以用通配；IAM 用户写 <code>...:user/&lt;name&gt;</code>），写进 API 资源策略的 <code>aws:PrincipalArn</code> 条件；自动追加验收主机角色；默认拒绝</td>
 </tr>
 <tr>
 <td><code>memoryAcceptanceHost</code></td>
 <td><code>false</code></td>
-<td>在私有子网中建一台只能通过 SSM 登录的验收主机</td>
+<td>在私有子网中建一台只能通过 SSM 登录的验收主机（角色自动加入资源策略，并获得本 API 的 <code>execute-api:Invoke</code>）</td>
 </tr>
 <tr>
 <td><code>memoryCollection</code></td>
@@ -1735,15 +1759,16 @@ RETURNING *
 </tr>
 </tbody>
 </table></div>
-<p>memory 栈注入给 api / worker 的内容：<code>modelEnv</code> 产生的 <code>LLM_*</code> / <code>EMBEDDING_*</code>，以及 <code>MEMORY_ACCOUNT_ID</code>、<code>MEMORY_ALLOWED_PRINCIPALS</code>、<code>PORT=8080</code>、<code>PGHOST</code> / <code>PGPORT</code> / <code>PGDATABASE=agentcore</code>，设置了 <code>memoryCollection</code> 时还有 <code>MEM0_COLLECTION</code>；secrets 有 <code>PGUSER</code> / <code>PGPASSWORD</code>，以及模型 secret 中的 <code>LLM_API_KEY</code> / <code>EMBEDDING_API_KEY</code>。</p>
+<p>memory 栈注入给 api / worker 的内容：<code>modelEnv</code> 产生的 <code>LLM_*</code> / <code>EMBEDDING_*</code>，以及 <code>MEMORY_ACCOUNT_ID</code>、<code>PORT=8080</code>、<code>PGHOST</code> / <code>PGPORT</code> / <code>PGDATABASE=agentcore</code>，设置了 <code>memoryCollection</code> 时还有 <code>MEM0_COLLECTION</code>；secrets 有 <code>PGUSER</code> / <code>PGPASSWORD</code>，以及模型 secret 中的 <code>LLM_API_KEY</code> / <code>EMBEDDING_API_KEY</code>。</p>
 <h2 id="security"><span class="num">9</span>安全</h2>
 <h3 id="认证模型">认证模型</h3>
-<p>身份 = STS 对预签名 <code>GetCallerIdentity</code> 返回的 ARN；授权 = 用 fnmatch 把这个 ARN 与 <code>MEMORY_ALLOWED_PRINCIPALS</code> 匹配。只有 <code>/ping</code> 不认证。缺少请求头、请求头格式错误、URL 不是 STS、STS 拒绝签名、ARN 不在允许列表中，<strong>一律返回 AccessDeniedException</strong>（失败即拒绝）。</p>
-<div class="callout warn"><b>允许列表只放必要的角色</b>
-<p>允许列表默认拒绝、必须显式配置。加固建议：只列 Runtime 执行角色和必要的运维角色，不要用 <code>assumed-role/*</code> 这类宽通配；分区写死为 <code>aws-cn</code>（<code>auth.py</code> 的主机正则也接受 global STS）。</p>
+<p>认证和授权都在 API Gateway 完成（<code>AWS_IAM</code>，见 <a href="#auth">4.2</a>）：身份 = API Gateway 验证 SigV4 后得到的调用方；授权 = 资源策略（请求必须来自本 VPC 的 <code>execute-api</code> 终端节点，且 <code>aws:PrincipalArn</code> 匹配 <code>memoryAllowedPrincipals</code>）+ 调用方自己的身份策略（<code>execute-api:Invoke</code>）。签名无效、过期、调用方不在列表中、不是从该终端节点来，<strong>一律由 API Gateway 返回 403</strong>，请求到不了服务（失败即拒绝）。服务本身不做认证，只信任 API Gateway 写入的 <code>X-AgentCore-CN-Caller</code> 用于审计；能连到任务 8080 端口的只有 NLB，能连到 NLB 的只有 VPC link。</p>
+<p>传输：调用方到 API Gateway 是 HTTPS（API Gateway 自己的证书，不需要自备证书）；API Gateway → NLB → 任务是 VPC 内的 HTTP。</p>
+<div class="callout warn"><b>资源策略只放必要的角色</b>
+<p><code>memoryAllowedPrincipals</code> 默认拒绝、必须显式配置。加固建议：只列 Runtime 执行角色和必要的运维角色，不要用 <code>role/*</code> 这类宽通配（<code>testMode</code> 的默认值就是它）；需要更细的授权时，在调用方的身份策略里把 <code>execute-api:Invoke</code> 的资源收紧到具体的方法和路径。</p>
 </div>
 <h3 id="基础设施检查cdk_nag">基础设施检查（cdk_nag）</h3>
-<p><code>infra/bin/app.ts</code> 在每次 synth 时运行 <a href="https://github.com/cdklabs/cdk-nag">cdk_nag</a> 的 AWS Solutions 规则，未处理的 error 会让 synth 失败；<code>infra/test/app.test.ts</code> 对 HTTP 和 HTTPS 两种配置检查，error 和 warning 都必须为 0。已修复的项：VPC flow log、ALB 访问日志、源码桶的访问日志、CodeBuild 使用客户托管 KMS 密钥、Aurora 启用 IAM 数据库认证。以下几项在代码里逐条压制并写明原因：</p>
+<p><a href="https://github.com/cdklabs/cdk-nag">cdk_nag</a> 的 AWS Solutions 规则：导出的 Memory 独立仓库（<code>scripts/export/memory/infra/bin/app.ts</code>）每次 synth 都运行，未处理的 error 会让 synth 失败；本仓库的 <code>infra/bin/app.ts</code> 在 <code>-c nag=true</code> 时运行。<code>scripts/export/memory/infra/test/app.test.ts</code> 对默认配置和开启验收主机两种配置检查，error 和 warning 都必须为 0。已修复的项：VPC flow log、源码桶的访问日志、CodeBuild 使用客户托管 KMS 密钥、Aurora 启用 IAM 数据库认证。以下几项在代码里逐条压制并写明原因：</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -1759,6 +1784,11 @@ RETURNING *
 <td>CDK grant 生成的通配符：源码桶对象（<code>bucket/*</code>）、项目自己的日志组和报告组（<code>name-*</code>），以及不支持资源级权限的 <code>ecr:GetAuthorizationToken</code></td>
 </tr>
 <tr>
+<td>IAM5</td>
+<td>可选的验收主机角色</td>
+<td>本 Memory API 所有路由的 <code>execute-api:Invoke</code>（stage / 方法 / 路径通配），验收脚本都会用到</td>
+</tr>
+<tr>
 <td>ECS2</td>
 <td>api / worker 任务定义</td>
 <td>环境变量里只有模型名、端口、数据库主机等非机密配置；数据库密码和模型 key 通过 Secrets Manager 注入</td>
@@ -1770,13 +1800,38 @@ RETURNING *
 </tr>
 <tr>
 <td>S1</td>
-<td>两个日志桶</td>
-<td>它们本身就是访问日志的目的地</td>
+<td>build 栈的访问日志桶</td>
+<td>它本身就是访问日志的目的地</td>
+</tr>
+<tr>
+<td>ELB2</td>
+<td>内网 NLB</td>
+<td>NLB 访问日志只支持 TLS 监听；这个 NLB 只由 API Gateway 经 VPC link 访问，每次调用都有服务审计日志</td>
+</tr>
+<tr>
+<td>APIG1 / APIG6</td>
+<td>Memory REST API</td>
+<td>stage 访问日志和执行日志需要账号级的 API Gateway CloudWatch 角色，示例不改账号级设置；服务审计日志记录每次调用</td>
+</tr>
+<tr>
+<td>APIG2</td>
+<td>Memory REST API</td>
+<td>服务按 AgentCore Memory API 的定义校验每个请求，返回 ValidationException，与原生 API 一致</td>
+</tr>
+<tr>
+<td>APIG3</td>
+<td>Memory REST API</td>
+<td>私有 API，只能经本 VPC 的接口终端节点、只被列出的 IAM 角色调用；AWS WAF 作为可选加固</td>
+</tr>
+<tr>
+<td>COG4</td>
+<td>Memory REST API</td>
+<td>调用方是 AWS 工作负载（AgentCore Runtime 角色），用 <code>AWS_IAM</code>（SigV4）授权，不是 Cognito 用户</td>
 </tr>
 <tr>
 <td>EC23</td>
-<td>ALB 安全组</td>
-<td>入站只放行 VPC CIDR（部署时解析），cdk_nag 无法静态判断</td>
+<td><code>execute-api</code> 终端节点安全组</td>
+<td>入站只放行 VPC CIDR 的 443（部署时解析），cdk_nag 无法静态判断</td>
 </tr>
 <tr>
 <td>RDS10</td>
@@ -1801,39 +1856,34 @@ RETURNING *
 </thead>
 <tbody>
 <tr>
-<td>显式选择 HTTP 时是明文</td>
-<td>只有传 <code>-c allowPlainHttp=true</code>（或 <code>testMode</code>）才会以 HTTP 80 部署，synth 时有警告；两者都没有且未配证书时 synth 报错。HTTP 下 VPC 内能抓包的人可以看到 Memory 内容和身份头</td>
-<td>只用于验证。按 HTTPS 部署（证书参数），见 <a href="deploy.html#tls">部署手册 · 传输加密</a>。TLS 在 ALB 终止，ALB 到任务是任务安全组内的 HTTP 8080</td>
+<td>授权粒度是整个 API</td>
+<td><code>bedrock-agentcore:*</code> 的 action / 资源级权限都不生效；被放行的调用方可以读写、删除所有 memory，包括 DeleteMemory</td>
+<td>每个信任域部署一套服务；<code>memoryAllowedPrincipals</code> 只放 Runtime 角色；在调用方身份策略里把 <code>execute-api:Invoke</code> 收紧到需要的方法 / 路径（例如不给 Runtime 控制面路径）；控制面操作交给运维在 VPC 内执行</td>
 </tr>
 <tr>
-<td>预签名 URL 可重放</td>
-<td>预签名 URL 在签名后 900 秒内有效（客户端复用同一个头最长 600 秒）；服务端对放行结果按请求头再缓存 300 秒，即使 URL 已过期，缓存命中仍会放行。拿到某个头的人，从签名时刻起最长约 900 + 300 秒 ≈ 20 分钟内可以冒充该调用方</td>
-<td>按 HTTPS 部署（<code>memoryCertificateArn</code>）；缩小允许列表；不要把请求头写进日志</td>
+<td>IAM 策略不能按 actor 区分</td>
+<td>actorId 在路径或请求体里由调用方填写，IAM 无法判断它是否属于当前终端用户</td>
+<td>见下文 <a href="#security">actorId 必须来自已验证的身份</a></td>
 </tr>
 <tr>
-<td>没有绑定受众</td>
-<td>预签名请求只证明"我是谁"，没有签入"发给哪个服务"（Vault 会额外签一个 server-id 头）。如果 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> 被指向恶意主机，这个主机拿到的头可以拿来访问真正的服务</td>
-<td>通过 Runtime 配置管控 endpoint 变量；后续可以加签一个自定义头（例如 <code>X-AgentCore-CN-Audience</code>），由服务端校验</td>
+<td>VPC 内是 HTTP</td>
+<td>API Gateway → NLB → 任务是 VPC 内的 HTTP 8080，不加密</td>
+<td>这一段只有 VPC link 流量（NLB 无入站规则）；对 VPC 内加密有要求时需要自行改造（例如 NLB TLS 监听 + 证书）</td>
 </tr>
 <tr>
-<td>不评估 IAM 策略</td>
-<td><code>bedrock-agentcore:*</code> 的 action / 资源级权限都不生效，放行的调用方可以读写、删除所有 memory，包括 DeleteMemory</td>
-<td>每个信任域部署一套服务；允许列表只放行 Runtime 角色；控制面操作交给运维在 VPC 内执行</td>
+<td>没有 API Gateway 访问日志</td>
+<td>访问日志 / 执行日志需要账号级 CloudWatch 角色，示例未开；被 API Gateway 拒绝的请求看不到调用方</td>
+<td>服务审计日志覆盖每个到达服务的调用；需要时在账号里配置 API Gateway CloudWatch 角色后自行开启 stage 访问日志</td>
 </tr>
 <tr>
 <td>审计日志只到 memory 粒度</td>
-<td>每次调用记一行 <code>audit caller=&lt;ARN&gt; operation=&lt;操作&gt; memory=&lt;memory id&gt; status=&lt;HTTP 状态&gt;</code>，不记请求头和内容；不记 actor / session</td>
+<td>每次调用记一行 <code>audit caller=&lt;ARN&gt; operation=&lt;操作&gt; memory=&lt;memory id&gt; status=&lt;HTTP 状态&gt;</code>（caller 来自 API Gateway 的 <code>$context.identity.userArn</code>），不记请求头和内容；不记 actor / session</td>
 <td>需要更细的审计时在 <code>app.py</code> 的 <code>_audit</code> 里加字段，注意不要写入请求体</td>
 </tr>
 <tr>
-<td>SSRF 面</td>
-<td>服务会向请求头里的 URL 发起 GET</td>
-<td>已限定为 https + STS 主机 + <code>Action=GetCallerIdentity</code>，不跟随重定向，超时 5 秒</td>
-</tr>
-<tr>
-<td>本地开关</td>
-<td><code>MEMORY_AUTH_DISABLED=true</code> 会关闭认证</td>
-<td>只在本地 docker compose 中使用（端口只映射到 127.0.0.1，数据库密码从 <code>.env</code> 读取）；CDK 不设置</td>
+<td>本地运行没有认证</td>
+<td>本地 docker compose 的服务没有认证</td>
+<td>端口只映射到 127.0.0.1，数据库密码从 <code>.env</code> 读取；不要把本地服务暴露到网络</td>
 </tr>
 <tr>
 <td>模型凭证</td>
@@ -1900,7 +1950,7 @@ RETURNING *
 </tr>
 <tr>
 <td>Runtime</td>
-<td>改为 VPC 网络模式（私有子网，能访问 ALB 的 443 端口，HTTP 验证部署时为 80；原因见<a href="#network">网络接入</a>）；环境变量加 <code>AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;</code> 和新的 memory id</td>
+<td>改为 VPC 网络模式（部署 VPC 的私有子网，安全组能出站访问 <code>execute-api</code> 终端节点的 443；原因见<a href="#network">网络接入</a>）；环境变量加 <code>AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;</code> 和新的 memory id；执行角色加入 <code>memoryAllowedPrincipals</code>，并加 <code>execute-api:Invoke</code>（资源 <code>&lt;MemoryApiArn&gt;/prod/*/*</code>）</td>
 <td>无（只是配置）</td>
 </tr>
 <tr>
@@ -1910,7 +1960,7 @@ RETURNING *
 </tr>
 <tr>
 <td>长期记录（可选）</td>
-<td>global <code>ListMemoryRecords</code> 按 namespace 导出 → 中国区 <code>BatchCreateMemoryRecords</code> 导入，保留 <code>namespaces</code> / <code>timestamp</code> / <code>metadata</code>，<code>memoryStrategyId</code> 换成新策略的 ID。需要在一个能同时访问 global 端点和内网 ALB 的环境中运行</td>
+<td>global <code>ListMemoryRecords</code> 按 namespace 导出 → 中国区 <code>BatchCreateMemoryRecords</code> 导入，保留 <code>namespaces</code> / <code>timestamp</code> / <code>metadata</code>，<code>memoryStrategyId</code> 换成新策略的 ID。需要在一个能同时访问 global 端点和部署 VPC 内 <code>execute-api</code> 终端节点的环境中运行（调用方角色要在 <code>memoryAllowedPrincipals</code> 中）</td>
 <td>一次性脚本</td>
 </tr>
 <tr>
@@ -1940,6 +1990,9 @@ RETURNING *
 </div>
 <h2 id="tests"><span class="num">11</span>实测记录</h2>
 <p>第一到第四轮在 cn-northwest-1（宁夏）的非生产账号中完成（<code>-c testMode=true</code>），第五轮在 cn-north-1（北京）按部署手册用生产默认配置完成；镜像由 build 栈在区内 CodeBuild 构建，Runtime 使用 VPC 网络模式和私有子网。模型从第三轮起经 OpenAI 兼容网关调用（前两轮用的是早期版本的模型配置，现已不再支持）。复现脚本在 <code>tests/live/</code>。</p>
+<div class="callout tip"><b>以下记录早于 API Gateway 入口</b>
+<p>第一到第六轮都在入口改为私有 API Gateway（<code>AWS_IAM</code>）之前完成，当时的入口是内网 ALB，认证用预签名 STS <code>GetCallerIdentity</code> 身份头和服务端允许列表。记录按原样保留作为历史；其中 ALB、HTTPS 证书、身份头、<code>AWS_CA_BUNDLE</code> 相关的条目不再适用于当前代码。</p>
+</div>
 <h3 id="第一轮2026-10-17">第一轮（2026-10-17）</h3>
 <div class="table-wrap"><table>
 <thead>
@@ -2067,7 +2120,7 @@ RETURNING *
 </tbody>
 </table></div>
 <h3 id="第五轮2026-11-16按部署手册全新部署cn-north-1">第五轮（2026-11-16）：按部署手册全新部署（cn-north-1）</h3>
-<p>从 GitHub 全新 clone 本仓库，在从未部署过的 cn-north-1（北京）按 <a href="deploy.html#quick">部署手册 · 快速部署</a> 当时的第 1–8 步原样执行（之后增加了“准备 TLS 证书”一步，现为第 1–9 步），<strong>不开 <code>testMode</code></strong>（生产默认配置：Aurora writer + reader、删除保护、api 2 副本）。模型同第三轮（OpenAI 兼容网关，<code>claude-sonnet-5.5</code> + <code>cohere-embed-v4</code> 1536 维）。</p>
+<p>从 GitHub 全新 clone 本仓库，在从未部署过的 cn-north-1（北京）按 <a href="deploy.html#quick">部署手册 · 快速部署</a> 当时的第 1–8 步原样执行（之后增加过“准备 TLS 证书”一步，入口改为 API Gateway 后又删除，现为第 1–8 步），<strong>不开 <code>testMode</code></strong>（生产默认配置：Aurora writer + reader、删除保护、api 2 副本）。模型同第三轮（OpenAI 兼容网关，<code>claude-sonnet-5.5</code> + <code>cohere-embed-v4</code> 1536 维）。</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -2085,7 +2138,7 @@ RETURNING *
 <td>✅</td>
 </tr>
 <tr>
-<td>当时的第 6 步（现第 7 步）：<code>/ping</code> Healthy；无身份请求 403；模型端点可达</td>
+<td>当时的第 6 步（在 VPC 内验证）：<code>/ping</code> Healthy；无身份请求 403；模型端点可达</td>
 <td>✅</td>
 </tr>
 <tr>

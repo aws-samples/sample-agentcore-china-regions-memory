@@ -11,10 +11,6 @@ def _env(name: str, default: str | None = None) -> str | None:
     return value if value not in (None, "") else default
 
 
-def _bool(name: str, default: bool = False) -> bool:
-    return (_env(name, str(default)) or "").lower() in ("1", "true", "yes")
-
-
 def _database_url() -> str:
     """DATABASE_URL, or one built from PG* variables (ECS injects the Aurora secret fields separately)."""
     url = _env("DATABASE_URL")
@@ -28,21 +24,15 @@ def _database_url() -> str:
     return "postgresql://postgres:postgres@localhost:5432/agentcore_memory"
 
 
-def _list(name: str) -> list[str]:
-    return [item.strip() for item in (_env(name, "") or "").split(",") if item.strip()]
-
-
 @dataclass(frozen=True)
 class Settings:
     database_url: str = field(default_factory=_database_url)
     region: str = field(default_factory=lambda: _env("AWS_REGION", "cn-north-1"))
     account_id: str = field(default_factory=lambda: _env("MEMORY_ACCOUNT_ID", "000000000000"))
-    # Loopback by default; the container image sets HOST=0.0.0.0 so the internal ALB can reach the task.
+    # Loopback by default; the container image sets HOST=0.0.0.0 so the NLB (API Gateway VPC link) can reach the task.
     host: str = field(default_factory=lambda: _env("HOST", "127.0.0.1"))
     port: int = field(default_factory=lambda: int(_env("PORT", "8080")))
 
-    auth_disabled: bool = field(default_factory=lambda: _bool("MEMORY_AUTH_DISABLED"))
-    allowed_principals: list[str] = field(default_factory=lambda: _list("MEMORY_ALLOWED_PRINCIPALS"))
 
     llm_provider: str = field(default_factory=lambda: _env("LLM_PROVIDER", "openai"))
     llm_base_url: str | None = field(default_factory=lambda: _env("LLM_BASE_URL"))

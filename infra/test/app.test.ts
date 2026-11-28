@@ -9,7 +9,7 @@ import { MemoryStack } from '../lib/memory-stack';
 const env = { account: '111111111111', region: 'cn-northwest-1' };
 
 function synth(context: Record<string, string> = {}) {
-  const app = new App({ context: { llmProvider: 'openai', llmModel: 'chat', embeddingProvider: 'openai', embeddingModel: 'emb', memoryAllowedPrincipals: 'arn:aws-cn:sts::111111111111:assumed-role/AgentRuntimeRole/*', allowPlainHttp: 'true', ...context } });
+  const app = new App({ context: { llmProvider: 'openai', llmModel: 'chat', embeddingProvider: 'openai', embeddingModel: 'emb', memoryAllowedPrincipals: 'arn:aws-cn:iam::111111111111:role/AgentRuntimeRole', ...context } });
   const config = loadConfig(app.node);
   const foundation = new FoundationStack(app, 'f', { env, config });
   return { build: new BuildStack(app, 'b', { env, config }), foundation, memory: new MemoryStack(app, 'm', { env, config, foundation }) };
@@ -35,7 +35,7 @@ test('memory api is internal and health-checked on /ping', () => {
   t.hasResourceProperties('AWS::ElasticLoadBalancingV2::TargetGroup', { HealthCheckPath: '/ping' });
 });
 
-test('memory ALB only accepts traffic from the VPC (no 0.0.0.0/0 ingress)', () => {
+test('no security group allows 0.0.0.0/0 ingress', () => {
   const t = Template.fromStack(stacks.memory);
   const ingress = [
     ...Object.values(t.findResources('AWS::EC2::SecurityGroup')).flatMap((r: any) => r.Properties.SecurityGroupIngress ?? []),
@@ -73,10 +73,10 @@ test('memoryCollection sets MEM0_COLLECTION', () => {
 });
 
 test.each([
-  ['HTTP', {}],
-  ['HTTPS', { memoryCertificateArn: 'arn:aws-cn:acm:cn-northwest-1:111111111111:certificate/00000000-0000-0000-0000-000000000000', memoryDomainName: 'memory.example.internal' }],
+  ['default', {}],
+  ['acceptance host', { memoryAcceptanceHost: 'true' }],
 ])('cdk_nag AWS Solutions checks report no unsuppressed errors or warnings (%s)', (_name, extra) => {
-  const app = new App({ context: { llmProvider: 'openai', llmModel: 'chat', embeddingProvider: 'openai', embeddingModel: 'emb', memoryAcceptanceHost: 'true', memoryAllowedPrincipals: 'arn:aws-cn:sts::111111111111:assumed-role/AgentRuntimeRole/*', allowPlainHttp: 'true', ...extra } });
+  const app = new App({ context: { llmProvider: 'openai', llmModel: 'chat', embeddingProvider: 'openai', embeddingModel: 'emb', memoryAcceptanceHost: 'true', memoryAllowedPrincipals: 'arn:aws-cn:iam::111111111111:role/AgentRuntimeRole', ...extra } });
   const config = loadConfig(app.node);
   const foundation = new FoundationStack(app, 'nf', { env, config });
   const all = [new BuildStack(app, 'nb', { env, config }), foundation, new MemoryStack(app, 'nm', { env, config, foundation })];
@@ -89,35 +89,26 @@ test.each([
   }
 });
 
-
-test('memory ALB serves HTTPS only when a certificate and domain are given', () => {
-  const cert = 'arn:aws-cn:acm:cn-northwest-1:111111111111:certificate/00000000-0000-0000-0000-000000000000';
-  const { memory } = synth({ memoryCertificateArn: cert, memoryDomainName: 'memory.example.internal' });
-  const t = Template.fromStack(memory);
-  t.resourceCountIs('AWS::ElasticLoadBalancingV2::Listener', 1);
-  t.hasResourceProperties('AWS::ElasticLoadBalancingV2::Listener', {
-    Port: 443, Protocol: 'HTTPS', Certificates: [{ CertificateArn: cert }], SslPolicy: Match.stringLikeRegexp('TLS'),
+test('memory API is private, IAM-authorized and reachable only through this VPC endpoint', () => {
+  const t = Template.fromStack(synth().memory);
+  t.hasResourceProperties('AWS::ApiGateway::RestApi', { EndpointConfiguration: { Types: ['PRIVATE'] } });
+  t.hasResourceProperties('AWS::ApiGateway::Method', { HttpMethod: 'ANY', AuthorizationType: 'AWS_IAM' });
+  const api = JSON.stringify(t.findResources('AWS::ApiGateway::RestApi'));
+  expect(api).toContain('aws:SourceVpce');
+  expect(api).toContain('AgentRuntimeRole');
+  t.hasResourceProperties('AWS::EC2::VPCEndpoint', { PrivateDnsEnabled: false, VpcEndpointType: 'Interface' });
+  // The NLB has no inbound rules and enforces them on non-PrivateLink traffic: only API Gateway gets through.
+  t.hasResourceProperties('AWS::ElasticLoadBalancingV2::LoadBalancer', {
+    Type: 'network', Scheme: 'internal', EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic: 'off',
   });
-  t.hasResourceProperties('AWS::Route53::HostedZone', { Name: 'memory.example.internal.' });
-  t.hasOutput('MemoryEndpoint', { Value: 'https://memory.example.internal' });
-  const ports = Object.values(t.findResources('AWS::EC2::SecurityGroup'))
-    .flatMap((r: any) => r.Properties.SecurityGroupIngress ?? []).map((i: any) => i.FromPort);
-  expect(ports).not.toContain(80);
-  expect(() => synth({ memoryCertificateArn: cert })).toThrow(/set together/);
+  t.hasResourceProperties('AWS::EC2::SecurityGroup', {
+    GroupDescription: Match.stringLikeRegexp('memory NLB'), SecurityGroupIngress: Match.absent(),
+  });
+  t.hasOutput('MemoryEndpoint', { Value: Match.objectLike({ 'Fn::Join': Match.anyValue() }) });
 });
 
-
-test('fail closed: allow list and HTTPS are required outside testMode', () => {
+test('fail closed: the caller allow list is required outside testMode', () => {
   expect(() => synth({ memoryAllowedPrincipals: '' })).toThrow(/memoryAllowedPrincipals/);
-  expect(() => synth({ allowPlainHttp: 'false' })).toThrow(/allowPlainHttp/);
-  const { memory } = synth({ memoryAllowedPrincipals: '', allowPlainHttp: 'false', testMode: 'true' });
-  const env = JSON.stringify(Template.fromStack(memory).findResources('AWS::ECS::TaskDefinition'));
-  expect(env).toContain('MEMORY_ALLOWED_PRINCIPALS');
-});
-
-test('acceptance host role is added to the allow list', () => {
-  const { memory } = synth({ memoryAcceptanceHost: 'true' });
-  const env = JSON.stringify(Template.fromStack(memory).findResources('AWS::ECS::TaskDefinition'));
-  expect(env).toMatch(/AgentRuntimeRole\/\*,arn:/);
-  expect(env).toContain('AcceptanceHostRole');
+  const { memory } = synth({ memoryAllowedPrincipals: '', testMode: 'true' });
+  expect(JSON.stringify(Template.fromStack(memory).findResources('AWS::ApiGateway::RestApi'))).toContain(':role/*');
 });

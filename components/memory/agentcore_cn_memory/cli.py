@@ -19,8 +19,7 @@ def _components(settings: Settings):
 
 def configure_logging() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    # httpx logs every request URL at INFO. The caller-identity check fetches the caller's presigned STS URL, which is a
-    # short-lived bearer credential, so it must never reach the logs.
+    # httpx logs every request URL at INFO; keep HTTP client chatter (model endpoints) out of the service logs.
     for name in ("httpx", "httpcore", "httpx2"):  # httpx2: HTTP client used by newer openai releases
         logging.getLogger(name).setLevel(logging.WARNING)
 
@@ -41,18 +40,14 @@ def main(argv: list[str] | None = None) -> None:
     missing = settings.missing_model_settings()
     if missing:
         raise SystemExit(f"set {', '.join(missing)}: any OpenAI-compatible chat and embedding endpoint")
-    if not settings.auth_disabled and not settings.allowed_principals:
-        logging.getLogger(__name__).warning(
-            "MEMORY_ALLOWED_PRINCIPALS is empty: every request will be denied (fail closed)")
     db, records = _components(settings)
     if args.command == "api":
         import uvicorn
 
         from .app import create_app
-        from .auth import Authenticator
         from .service import MemoryService
 
-        app = create_app(MemoryService(db, records, settings), Authenticator(settings))
+        app = create_app(MemoryService(db, records, settings))
         uvicorn.run(app, host=settings.host, port=settings.port, log_level="info")
     else:
         from .llm import build_chat

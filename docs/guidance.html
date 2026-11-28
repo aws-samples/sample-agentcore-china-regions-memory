@@ -223,10 +223,10 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 </nav>
 <main>
 <div class="callout warn"><b>免责声明</b>
-<p>本文档和配套代码是用于演示和学习的示例，不是生产就绪的方案。未经你自己的审查、测试和加固，不要直接用于生产环境或真实数据。文中提到的“生产环境”相关做法是加固建议，是否适用、是否足够需要你按自己的安全、合规、可用性和成本要求评估。示例在你账号中创建的 AWS 资源（Aurora、ECS Fargate、ALB、NAT 网关等）在存在期间持续计费，由你负责管理。安全责任的划分见 <a href="https://aws.amazon.com/compliance/shared-responsibility-model/">AWS 责任共担模型</a>。</p>
+<p>本文档和配套代码是用于演示和学习的示例，不是生产就绪的方案。未经你自己的审查、测试和加固，不要直接用于生产环境或真实数据。文中提到的“生产环境”相关做法是加固建议，是否适用、是否足够需要你按自己的安全、合规、可用性和成本要求评估。示例在你账号中创建的 AWS 资源（Aurora、ECS Fargate、API Gateway、NLB、VPC 终端节点、NAT 网关等）在存在期间持续计费，由你负责管理。安全责任的划分见 <a href="https://aws.amazon.com/compliance/shared-responsibility-model/">AWS 责任共担模型</a>。</p>
 </div>
 <p>本文讲 agent 侧怎么用自建 Memory。服务本身怎么部署见 <a href="deploy.html">部署手册</a>，设计取舍和实现细节见 <a href="design.html">设计说明</a>。</p>
-<p>命令中的 <code>&lt;占位符&gt;</code> 要替换为自己的值：<code>&lt;account-id&gt;</code> 是中国区账号，<code>&lt;cn-profile&gt;</code> 是本机使用的中国区 profile，<code>&lt;MemoryEndpoint&gt;</code> 是 memory 栈输出的 Memory 服务地址（HTTPS 部署时为 <code>https://&lt;memory-domain&gt;</code>，HTTP 验证部署时为 <code>http://internal-…</code>），<code>&lt;AcceptanceHostId&gt;</code> 是验收主机实例 ID，<code>&lt;模型端点&gt;</code> 是 OpenAI 兼容端点的 <code>base_url</code>，<code>&lt;chat-model&gt;</code> / <code>&lt;embedding-model&gt;</code> 是模型名，<code>&lt;secret-name&gt;</code> 是模型凭证 secret 名（默认 <code>agentcore-cn/model</code>），<code>&lt;tag&gt;</code> 是镜像 tag，<code>&lt;memory-id&gt;</code> 是 S2 创建的 memory id。示例区域是 cn-northwest-1（宁夏），cn-north-1（北京）同理。</p>
+<p>命令中的 <code>&lt;占位符&gt;</code> 要替换为自己的值：<code>&lt;account-id&gt;</code> 是中国区账号，<code>&lt;cn-profile&gt;</code> 是本机使用的中国区 profile，<code>&lt;MemoryEndpoint&gt;</code> 是 memory 栈输出的 Memory 服务地址（<code>https://&lt;rest-api-id&gt;-&lt;vpce-id&gt;.execute-api.cn-northwest-1.amazonaws.com.cn/prod</code>），<code>&lt;rest-api-id&gt;</code> 是其中的 API ID（也是 memory 栈输出 <code>MemoryApiArn</code> 的最后一段），<code>&lt;AcceptanceHostId&gt;</code> 是验收主机实例 ID，<code>&lt;模型端点&gt;</code> 是 OpenAI 兼容端点的 <code>base_url</code>，<code>&lt;chat-model&gt;</code> / <code>&lt;embedding-model&gt;</code> 是模型名，<code>&lt;secret-name&gt;</code> 是模型凭证 secret 名（默认 <code>agentcore-cn/model</code>），<code>&lt;tag&gt;</code> 是镜像 tag，<code>&lt;memory-id&gt;</code> 是 S2 创建的 memory id。示例区域是 cn-northwest-1（宁夏），cn-north-1（北京）同理。</p>
 <h2 id="overview"><span class="num">1</span>概述</h2>
 <p>中国区 AgentCore 提供 Runtime、Identity、Gateway、Code Interpreter、Browser，但没有 Memory。本方案在你的账号里部署一个与原生 AgentCore Memory <strong>线协议一致</strong>的服务（路径、字段、状态码、错误类型、ID 格式都按 botocore 的 service model 实现），agent 里只需多装一个包、设一个环境变量。agent 的 Memory 代码就是按 AgentCore Memory API 写的标准代码，用法可以直接参考官方 AgentCore Memory 文档。</p>
 <h3 id="structure">代码结构</h3>
@@ -245,10 +245,11 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <text x="155" y="121" text-anchor="middle" font-size="12">Strands / MemoryClient / boto3</text>
 <rect x="45" y="140" width="220" height="48" rx="8" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
 <text x="155" y="160" text-anchor="middle" font-size="12" font-weight="600">agentcore-cn（botocore 钩子）</text>
-<text x="155" y="177" text-anchor="middle" font-size="12">只改写 21 个 Memory 操作 + 身份头</text>
-<rect x="340" y="125" width="130" height="60" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
-<text x="405" y="151" text-anchor="middle" font-weight="700">内网 ALB</text>
-<text x="405" y="170" text-anchor="middle" font-size="12">&lt;MemoryEndpoint&gt;</text>
+<text x="155" y="177" text-anchor="middle" font-size="12">只改写 21 个 Memory 操作（execute-api 签名）</text>
+<rect x="320" y="118" width="170" height="76" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+<text x="405" y="140" text-anchor="middle" font-weight="700">API Gateway（私有，IAM）</text>
+<text x="405" y="158" text-anchor="middle" font-size="12">&lt;MemoryEndpoint&gt;</text>
+<text x="405" y="175" text-anchor="middle" font-size="11" fill="#5b6778">→ VPC link → 内网 NLB</text>
 <rect x="520" y="95" width="200" height="44" rx="8" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
 <text x="620" y="122" text-anchor="middle" font-weight="600">Memory API（Fargate）</text>
 <rect x="520" y="150" width="200" height="44" rx="8" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
@@ -263,9 +264,9 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <text x="875" y="64" text-anchor="middle" font-weight="700">中国区原生 AgentCore</text>
 <text x="875" y="84" text-anchor="middle" font-size="12">Runtime / Identity / Gateway</text>
 <text x="875" y="100" text-anchor="middle" font-size="12">Code Interpreter / Browser</text>
-<path d="M265,164 L338,156" stroke="#ff9900" stroke-width="2" marker-end="url(#gao)"/>
-<text x="272" y="150" font-size="11" fill="#9a3412">Memory 操作</text>
-<path d="M470,150 L518,120" stroke="#64748b" stroke-width="1.5" marker-end="url(#ga)"/>
+<path d="M265,164 L318,158" stroke="#ff9900" stroke-width="2" marker-end="url(#gao)"/>
+<text x="268" y="214" font-size="11" fill="#9a3412">Memory 操作（SigV4）</text>
+<path d="M490,145 L518,122" stroke="#64748b" stroke-width="1.5" marker-end="url(#ga)"/>
 <path d="M620,139 L620,148" stroke="#64748b" stroke-width="1.2"/>
 <path d="M600,194 L600,218" stroke="#64748b" stroke-width="1.5" marker-end="url(#ga)"/>
 <path d="M720,172 L778,168" stroke="#64748b" stroke-width="1.5" marker-end="url(#ga)"/>
@@ -289,15 +290,15 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 </tr>
 <tr>
 <td><code>agentcore-cn</code>（Python 包，装进 agent 镜像）</td>
-<td>在 botocore 的 <code>before-sign</code> 事件上挂钩：只有 Memory 的 21 个操作被改写到 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code>，并附上请求头 <code>X-AgentCore-CN-Identity</code>（用调用方自己的凭证预签名的 STS <code>GetCallerIdentity</code> URL，证明"我是谁"）。其他 AgentCore 操作（InvokeAgentRuntime、Identity、Gateway …）原样发往中国区原生端点。没有设置环境变量时它什么都不做</td>
+<td>在 botocore 的 <code>before-sign</code> 事件上挂钩：只有 Memory 的 21 个操作被改写到 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code>，并改为按 <code>execute-api</code> 做 SigV4 签名（用调用方自己的凭证，不加额外请求头）。其他 AgentCore 操作（InvokeAgentRuntime、Identity、Gateway …）原样发往中国区原生端点。没有设置环境变量时它什么都不做</td>
 </tr>
 <tr>
-<td>内网 ALB</td>
-<td>只在 VPC 内可达，HTTPS 443（不配证书时为 HTTP 80，仅验证）</td>
+<td>私有 API Gateway</td>
+<td>只能经部署 VPC 内的 <code>execute-api</code> 接口终端节点访问（HTTPS 443）；<code>AWS_IAM</code> 授权：验 SigV4，资源策略只放行 <code>memoryAllowedPrincipals</code> 列出的 IAM 角色（必须显式配置，默认拒绝），调用方角色还要有 <code>execute-api:Invoke</code>；再经 VPC link 和内网 NLB 转给 Memory API</td>
 </tr>
 <tr>
 <td>Memory API</td>
-<td>实现 21 个操作；用身份头调 STS 得到调用方 IAM ARN，再与允许列表比对（必须显式配置，默认拒绝）</td>
+<td>实现 21 个操作；不做认证，只把 API Gateway 传来的调用方 ARN 写进审计日志</td>
 </tr>
 <tr>
 <td>抽取 worker</td>
@@ -314,14 +315,14 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <div class="codeblock"><pre><code class="language-bash">pip install &lt;repo&gt;/sdk                                   # &lt;repo&gt; 是本仓库的根目录
 export AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;     # 在 Runtime 上作为环境变量设置
 </code></pre></div>
-<p><code>&lt;MemoryEndpoint&gt;</code> 是 Memory 服务的地址：<code>agentcore-cn-memory</code> 栈的输出 <code>MemoryEndpoint</code>，HTTPS 部署时形如 <code>https://memory.agentcore.internal</code>（私有托管区解析到内网 ALB），HTTP 验证部署时形如 <code>http://internal-xxxxxxxx.cn-northwest-1.elb.amazonaws.com.cn</code>，都只在 VPC 内可达：</p>
+<p><code>&lt;MemoryEndpoint&gt;</code> 是 Memory 服务的地址：<code>agentcore-cn-memory</code> 栈的输出 <code>MemoryEndpoint</code>，形如 <code>https://&lt;rest-api-id&gt;-&lt;vpce-id&gt;.execute-api.cn-northwest-1.amazonaws.com.cn/prod</code>（私有 API，带终端节点 ID 的主机名，只在部署 VPC 内可达；末尾的 <code>/prod</code> 是 stage，要保留）：</p>
 <div class="codeblock"><pre><code class="language-bash">aws cloudformation describe-stacks --stack-name agentcore-cn-memory \
   --query &quot;Stacks[0].Outputs[?OutputKey=='MemoryEndpoint'].OutputValue&quot; --output text \
   --region cn-northwest-1 --profile &lt;cn-profile&gt;
 </code></pre></div>
-<p>Runtime（VPC 模式）和 VPC 内的机器直接填这个地址；在本机通过 SSM 端口转发访问时填转发的本地地址（如 <code>http://localhost:18080</code>，见 <a href="#prepare">准备</a>）。</p>
+<p>Runtime（VPC 模式）和 VPC 内的机器直接填这个地址（见 <a href="#prepare">准备</a>）。</p>
 <blockquote>
-<p><strong>传输加密</strong>：生产部署带 <code>-c memoryCertificateArn=... -c memoryDomainName=...</code>，ALB 只监听 HTTPS 443，<code>&lt;MemoryEndpoint&gt;</code> 是 <code>https://&lt;memory-domain&gt;</code>。证书是 Private CA 或自签时，调用方用 <code>AWS_CA_BUNDLE</code> 指向「默认根证书 + 你的 CA」合并后的文件（Runtime 镜像里也要放这个文件并设置该环境变量），做法见 <a href="deploy.html#tls">部署手册 · 传输加密</a>。不带这两个参数部署时是 HTTP 80：Memory 内容和身份头 <code>X-AgentCore-CN-Identity</code>（预签名 STS URL，约 20 分钟内可被重放）在 VPC 内明文传输，只适合验证。</p>
+<p><strong>传输加密</strong>：调用方到 API Gateway 是 HTTPS，使用 API Gateway 自己的证书，不需要自备证书；API Gateway 之后到服务是 VPC 内的 HTTP（见 <a href="deploy.html#transport">部署手册 · 传输加密</a>）。</p>
 </blockquote>
 <p>包里带一个 <code>agentcore_cn.pth</code>，Python 解释器启动时自动执行安装钩子，所以下面这些写法都<strong>不需要 import 任何新东西</strong>。禁用了 <code>.pth</code> 的环境，在创建任何 client 之前调用 <code>import agentcore_cn; agentcore_cn.install()</code>；设置 <code>AGENTCORE_CN_AUTOLOAD=false</code> 可以关闭自动加载。</p>
 <p>Strands（本文示例使用，中国区已实测）：</p>
@@ -346,8 +347,8 @@ client.retrieve_memories(memory_id=MEMORY_ID, namespace=&quot;/users/alice/facts
 data = boto3.client(&quot;bedrock-agentcore&quot;, region_name=&quot;cn-northwest-1&quot;)             # 数据面：事件、记录
 control = boto3.client(&quot;bedrock-agentcore-control&quot;, region_name=&quot;cn-northwest-1&quot;)  # 控制面：memory 资源
 </code></pre></div>
-<p><strong>Runtime 必须用 VPC 网络模式</strong>：Memory 服务在内网 ALB 后面，地址是 VPC 私有地址，PUBLIC 模式的 Runtime 访问不到（方案对比见 <a href="design.html#network">设计说明 · 网络接入</a>）。</p>
-<p><strong>调用方身份</strong>：服务只认允许列表里的 IAM 身份。Runtime 执行角色是 assumed-role，在默认允许列表内；本机用 IAM 用户的长期 key 调用会被拒（见 <a href="#faq">常见问题</a>）。</p>
+<p><strong>Runtime 必须用 VPC 网络模式</strong>：Memory 是私有 API，只能经部署 VPC 内的 <code>execute-api</code> 接口终端节点访问，PUBLIC 模式的 Runtime 访问不到（方案对比见 <a href="design.html#network">设计说明 · 网络接入</a>）。</p>
+<p><strong>调用方身份</strong>：API Gateway 只放行 <code>memoryAllowedPrincipals</code> 里列出的 IAM 角色（部署时写入资源策略），并且调用方角色自己要有 <code>execute-api:Invoke</code>（资源 <code>&lt;MemoryApiArn&gt;/prod/*/*</code>，见 <a href="#s3">S3</a>）。两者缺一都会返回 403（见 <a href="#faq">常见问题</a>）。</p>
 <h3 id="standard">评判标准</h3>
 <div class="callout ok"><b>一句话</b>
 <p>agent <strong>代码只改三处</strong>，并且用 <a href="#sample">客服 agent 示例</a> 跑完 <strong>五项检查全部通过</strong>，就认为这个 agent 已经在中国区正确使用了自建 Memory。</p>
@@ -372,7 +373,7 @@ control = boto3.client(&quot;bedrock-agentcore-control&quot;, region_name=&quot;
 <tr>
 <td>2</td>
 <td>Runtime 配置：环境变量 <code>AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;</code>，网络改为 VPC 模式</td>
-<td>自建服务在内网 ALB 后面</td>
+<td>自建服务是部署 VPC 内的私有 API</td>
 <td>Runtime 配置（<a href="#s3">S3</a>），不涉及代码</td>
 </tr>
 <tr>
@@ -384,7 +385,7 @@ control = boto3.client(&quot;bedrock-agentcore-control&quot;, region_name=&quot;
 </tbody>
 </table></div>
 <p>除此之外不改：agent 主逻辑、Memory 相关代码、<code>retrieval_config</code>、namespace、业务 prompt、工具。改动超出这三处，说明还没做到无缝接入，应当作为问题反馈。</p>
-<p><strong>部署配置不算代码改动</strong>，但必须做好：memory 事先建好、id 通过环境变量传给 agent（<a href="#s2">S2</a>）；执行角色能读取模型 secret（<a href="#s3">S3</a>）；调用方角色在服务允许列表内（默认已满足）。</p>
+<p><strong>部署配置不算代码改动</strong>，但必须做好：memory 事先建好、id 通过环境变量传给 agent（<a href="#s2">S2</a>）；执行角色能读取模型 secret、有 Memory API 的 <code>execute-api:Invoke</code>（<a href="#s3">S3</a>）；执行角色 ARN 在部署参数 <code>memoryAllowedPrincipals</code> 里（部署手册的 <code>CTX</code> 已写好 <code>memory-cs-agent-runtime</code>）。</p>
 <p><strong>五项检查</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
@@ -596,7 +597,7 @@ control = boto3.client(&quot;bedrock-agentcore-control&quot;, region_name=&quot;
 </tr>
 </tbody>
 </table></div>
-<p><strong>授权模型</strong>：服务只校验"调用方是谁、是否在允许列表内"，<strong>不评估 IAM 策略</strong>，被放行的调用方可以访问所有 memory。memory 内按 actorId 隔离，而 actorId 由调用方传入，所以 actorId 必须由可信后端根据已验证的身份填写（见 <a href="design.html#security">设计说明 · 安全</a>）。</p>
+<p><strong>授权模型</strong>：API Gateway 用 IAM 判断调用方能否调用这个 API（资源策略 + 调用方的 <code>execute-api:Invoke</code>），粒度是整个 API：<code>bedrock-agentcore:*</code> 的权限不生效，被放行的调用方可以访问所有 memory。memory 内按 actorId 隔离，而 actorId 由调用方传入，所以 actorId 必须由可信后端根据已验证的身份填写（见 <a href="design.html#security">设计说明 · 安全</a>）。</p>
 <div class="callout warn"><b>Memory 的 API 要用 Python 调，不能用 AWS CLI</b>
 <p><code>aws bedrock-agentcore ...</code>、<code>aws bedrock-agentcore-control create-memory</code> 这类 <strong>Memory 命令</strong>在中国区会失败：AWS CLI 会把请求发给中国区原生的 AgentCore 端点，而原生端点没有 Memory。</p>
 <p>能把请求转到自建 Memory 服务的是 <code>agentcore-cn</code> 这个 Python 包，它只对<strong>装了它的 Python 环境</strong>生效；AWS CLI v2 自带一套独立的 Python 运行环境，装不进这个包。所以：</p>
@@ -606,7 +607,7 @@ control = boto3.client(&quot;bedrock-agentcore-control&quot;, region_name=&quot;
 </ul>
 </div>
 <h3 id="api-examples">常用请求示例</h3>
-<p>下面前四个是 agent 最常用的操作，最后一个 IngestData 用于导入历史数据。代码都在装了 <code>agentcore-cn</code>、设置了 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code>、能访问 VPC 内 ALB 的环境中运行（怎么进入 VPC 见 <a href="#prepare">准备</a>）。返回结构与 boto3 <code>bedrock-agentcore</code> 客户端文档中的定义相同。</p>
+<p>下面前四个是 agent 最常用的操作，最后一个 IngestData 用于导入历史数据。代码都在装了 <code>agentcore-cn</code>、设置了 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code>、能访问部署 VPC 内 <code>execute-api</code> 终端节点、角色已获授权的环境中运行（怎么进入 VPC 见 <a href="#prepare">准备</a>）。返回结构与 boto3 <code>bedrock-agentcore</code> 客户端文档中的定义相同。</p>
 <p><strong>CreateEvent：写入一轮对话（短期记忆，也是长期抽取的原料）</strong></p>
 <div class="codeblock"><pre><code class="language-python">import boto3
 from datetime import datetime, timezone
@@ -951,10 +952,10 @@ print(memory[&quot;id&quot;])
 <div class="codeblock"><pre><code class="language-bash">cd &lt;repo&gt;
 python3 -m venv .venv &amp;&amp; source .venv/bin/activate
 pip install &quot;bedrock-agentcore[strands-agents]&quot; boto3 ./sdk   # ./sdk 即 agentcore-cn
-export AWS_PROFILE=&lt;cn-profile&gt;       # 必须是 assumed-role 身份（SSO 角色等），IAM 用户会被 Memory 服务拒绝
+export AWS_PROFILE=&lt;cn-profile&gt;       # 本机调 Runtime、IAM、EC2、CloudWatch Logs 用
 export DEMO_REGION=cn-northwest-1     # 调用脚本读这个变量；不用 AWS_REGION，因为很多工具会改写它
 </code></pre></div>
-<p><strong>哪些步骤要在 VPC 内执行</strong>：凡是调 Memory API 的（S2 建 memory、S6 查记录、S9 删 memory），因为 <code>&lt;MemoryEndpoint&gt;</code> 只在 VPC 内可达。调 Runtime、IAM、EC2、CloudWatch Logs 的步骤在本机直接执行。进入 VPC 有两种方式：</p>
+<p><strong>哪些步骤要在 VPC 内执行</strong>：凡是调 Memory API 的（S2 建 memory、S6 查记录、S9 删 memory），因为 <code>&lt;MemoryEndpoint&gt;</code> 是私有 API，只在部署 VPC 内可达。调 Runtime、IAM、EC2、CloudWatch Logs 的步骤在本机直接执行。进入 VPC 有两种方式：</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -965,28 +966,17 @@ export DEMO_REGION=cn-northwest-1     # 调用脚本读这个变量；不用 AWS
 </thead>
 <tbody>
 <tr>
-<td>A. 端口转发（推荐）</td>
-<td>用 SSM 把本机 <code>localhost:18080</code> 转发到 ALB 的 80 端口（HTTPS 部署时转发 443，见 <a href="deploy.html#local">部署手册 · 在本机调用</a>），代码在本机跑</td>
-<td>本机凭证是 assumed-role 身份（SSO 角色或 <code>aws sts assume-role</code> 的临时凭证）。IAM 用户的长期 key 不在默认允许列表里，调用会返回 403</td>
+<td>A. 端口转发（<strong>未验证</strong>）</td>
+<td>用 SSM 把本机 <code>localhost:18443</code> 转发到 <code>execute-api</code> 终端节点的 443，代码在本机跑，见 <a href="deploy.html#local">部署手册 · 在本机调用</a></td>
+<td>只在你确认可行时使用：SigV4 签名包含 <code>Host</code> 头（含端口），经转发后可能验签失败。本机凭证对应的角色要在 <code>memoryAllowedPrincipals</code> 里并有 <code>execute-api:Invoke</code></td>
 </tr>
 <tr>
-<td>B. 登录验收主机</td>
+<td>B. 登录验收主机（<strong>推荐</strong>）</td>
 <td><code>aws ssm start-session</code> 登录主机，在主机上跑</td>
-<td>本机只有 IAM 用户凭证，或装不了 Session Manager 插件时；主机角色在默认允许列表内</td>
+<td>默认做法；主机角色由 CDK 自动加入资源策略并获得 <code>execute-api:Invoke</code></td>
 </tr>
 </tbody>
 </table></div>
-<p>方式 A：本机先装 Session Manager 插件（<code>session-manager-plugin</code>），然后<strong>另开一个终端</strong>保持运行：</p>
-<div class="codeblock"><pre><code class="language-bash"># 终端 2：&lt;ALB 主机名&gt; 是 &lt;MemoryEndpoint&gt; 去掉 http:// 之后的部分
-aws ssm start-session --target &lt;AcceptanceHostId&gt; \
-  --document-name AWS-StartPortForwardingSessionToRemoteHost \
-  --parameters '{&quot;host&quot;:[&quot;&lt;ALB 主机名&gt;&quot;],&quot;portNumber&quot;:[&quot;80&quot;],&quot;localPortNumber&quot;:[&quot;18080&quot;]}' \
-  --region cn-northwest-1 --profile &lt;cn-profile&gt;
-</code></pre></div>
-<p>SSM 文档 <code>AWS-StartPortForwardingSessionToRemoteHost</code> 让验收主机作为跳板，把本机 18080 端口的 TCP 流量转到 ALB 的 80 端口；本地只监听 127.0.0.1，ALB 仍是内网。回到原终端：</p>
-<div class="codeblock"><pre><code class="language-bash">curl -s http://localhost:18080/ping                       # {&quot;status&quot;:&quot;Healthy&quot;}，不需要认证
-export AGENTCORE_CN_MEMORY_ENDPOINT=http://localhost:18080 # 本机进程里的 Memory 调用改写到转发端口
-</code></pre></div>
 <p>方式 B：</p>
 <div class="codeblock"><pre><code class="language-bash">aws ssm start-session --target &lt;AcceptanceHostId&gt; --region cn-northwest-1 --profile &lt;cn-profile&gt;
 # 以下在主机上执行（Amazon Linux 2023，经 NAT 出网）
@@ -996,7 +986,7 @@ python3.12 -m venv .venv &amp;&amp; source .venv/bin/activate
 pip install -i https://mirrors.aliyun.com/pypi/simple/ &quot;bedrock-agentcore[strands-agents]&quot; boto3 ./sdk   # 经 NAT 访问 pypi.org 很慢
 export AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;
 </code></pre></div>
-<p>主机用自己的实例角色（本账号的 assumed-role，在默认允许列表内），不需要 <code>AWS_PROFILE</code>。主机访问不了 GitHub 时，只需要 <code>sdk/</code> 和 <code>examples/</code> 两个目录：在本机用 <code>git archive HEAD sdk examples | gzip | base64</code> 打包，经 <code>aws ssm send-command</code>（<code>AWS-RunShellScript</code>）在主机上 <code>base64 -d | tar xz</code> 还原，或用你自己的文件传输方式。不要用 S3 预签名 URL 或匿名对象 URL 中转：未做 ICP 备案的中国区账号访问它们返回 401，而且主机角色没有 S3 读权限。</p>
+<p>主机用自己的实例角色（CDK 已把它加入 API 资源策略，并给了 <code>execute-api:Invoke</code>），不需要 <code>AWS_PROFILE</code>。主机访问不了 GitHub 时，只需要 <code>sdk/</code> 和 <code>examples/</code> 两个目录：在本机用 <code>git archive HEAD sdk examples | gzip | base64</code> 打包，经 <code>aws ssm send-command</code>（<code>AWS-RunShellScript</code>）在主机上 <code>base64 -d | tar xz</code> 还原，或用你自己的文件传输方式。不要用 S3 预签名 URL 或匿名对象 URL 中转：未做 ICP 备案的中国区账号访问它们返回 401，而且主机角色没有 S3 读权限。</p>
 <h3 id="s1">S1. 构建 agent 镜像</h3>
 <p><strong>目的</strong>：把 <code>examples/memory-cs-agent</code> 构建成 ARM64 镜像（AgentCore Runtime 只运行 ARM64），推送到 ECR <code>agentcore-cn/memory-cs-agent:&lt;tag&gt;</code>。</p>
 <p><strong>命令</strong>（本机没有 Docker 时，用区内 CodeBuild）：</p>
@@ -1024,14 +1014,14 @@ docker push $REPO:&lt;tag&gt;
 <p><strong>预期结果</strong>：脚本为每个构建各打印一行 <code>&lt;build-id&gt;: SUCCEEDED</code>，最后打印一行以 <code>done. deploy: …</code> 开头的提示；<code>describe-images</code> 返回推送时间。镜像 URI 是 <code>&lt;account-id&gt;.dkr.ecr.cn-northwest-1.amazonaws.com.cn/agentcore-cn/memory-cs-agent:&lt;tag&gt;</code>。实测所有构建均成功。</p>
 <h3 id="s2">S2. 创建 Memory</h3>
 <p><strong>目的</strong>：在自建服务里建客服 agent 用的 memory（4 个策略），拿到 memory id。</p>
-<p><strong>命令</strong>（在 VPC 内：方式 A 在本机、端口转发保持运行；方式 B 在验收主机上）：</p>
+<p><strong>命令</strong>（在 VPC 内：在验收主机上，即方式 B）：</p>
 <div class="codeblock"><pre><code class="language-bash">cd &lt;repo&gt;/examples/memory-cs-agent
 python create_memory.py --region cn-northwest-1
 # 同名 memory 已存在时，SDK 会先打印一行 &quot;Failed to create memory: ValidationException ... already exists&quot;，
 # 再返回已有的 id，属于正常现象
 export MEMORY_ID=&lt;最后一行打印的 memory id&gt;        # S6、S9 用
 </code></pre></div>
-<p><strong>说明</strong>：运行的就是上面 <a href="#code">代码</a> 里的 <code>create_memory.py</code>。进程启动时 <code>agentcore-cn</code> 自动加载，<code>MemoryClient</code> 发出的 CreateMemory 请求（控制面 <code>bedrock-agentcore-control</code>）在签名前被改写到 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code>，并带上身份头；服务验证调用方在允许列表内后，同步建好 memory 和 4 个策略。<code>--region</code> 必须传，它只决定客户端预签名用的 STS 区域；memory ARN 的区域和分区由服务端的 <code>AWS_REGION</code> 决定。<code>--expiry-days</code> 可选，默认 30（短期事件保留天数）。</p>
+<p><strong>说明</strong>：运行的就是上面 <a href="#code">代码</a> 里的 <code>create_memory.py</code>。进程启动时 <code>agentcore-cn</code> 自动加载，<code>MemoryClient</code> 发出的 CreateMemory 请求（控制面 <code>bedrock-agentcore-control</code>）在签名前被改写到 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code>，并按 <code>execute-api</code> 签名；API Gateway 验签、确认主机角色已获授权后转给服务，服务同步建好 memory 和 4 个策略。<code>--region</code> 必须传，它决定 SigV4 的签名区域，必须是 API 所在区域；memory ARN 的区域和分区由服务端的 <code>AWS_REGION</code> 决定。<code>--expiry-days</code> 可选，默认 30（短期事件保留天数）。</p>
 <p><strong>预期结果</strong>：打印一行 <code>CsAgentMemory-&lt;10 位字母数字&gt;</code>。memory 返回时已是 <code>ACTIVE</code>（本服务控制面同步完成，不需要等待）。2026-11-13 实测：4 个策略，立即 <code>ACTIVE</code>。</p>
 <h3 id="s3">S3. 创建执行角色和 Runtime</h3>
 <p><strong>目的</strong>：为 agent 建执行角色，再用 S1 的镜像建一个 VPC 模式的 Runtime，注入 Memory 端点、memory id 和模型配置。以下命令都在本机执行（调的是 IAM、EC2 和原生 AgentCore 控制面，不经过 Memory 服务）。</p>
@@ -1053,7 +1043,12 @@ aws iam create-role --role-name memory-cs-agent-runtime \
   --region cn-northwest-1 --profile &lt;cn-profile&gt;
 </code></pre></div>
 <p>IAM 角色名在账号内全局唯一；3b 的安全组名在 VPC 内唯一（复用的 VPC 里可能已有 <code>memory-cs-agent-runtime</code>）；3c 的 Runtime 名在区域内唯一。部署第二套示例（同账号另一个区域，或同区域再来一套）时，三者加同一个后缀（如 <code>-cnn1</code>，Runtime 名用 <code>--name memory_cs_agent_cnn1</code>），下面的命令和 S3c 的 <code>--role-arn</code>、S9 的删除命令相应替换。</p>
-<p>权限策略：拉取 ECR 镜像、写 CloudWatch Logs、X-Ray 和 <code>bedrock-agentcore</code> 命名空间的指标（可观测性）、获取工作负载访问令牌（Runtime 的 Identity 能力）、读取模型 secret。日志只能写 Runtime 自己的日志组，令牌只能取本 Runtime 的工作负载身份；<code>Resource: "*"</code> 只留给 API 本身不支持资源级权限的动作（<code>ecr:GetAuthorizationToken</code>、X-Ray、带命名空间条件的 <code>PutMetricData</code>）。改名或加后缀时同步替换 <code>memory_cs_agent</code>：</p>
+<p>权限策略：拉取 ECR 镜像、写 CloudWatch Logs、X-Ray 和 <code>bedrock-agentcore</code> 命名空间的指标（可观测性）、获取工作负载访问令牌（Runtime 的 Identity 能力）、读取模型 secret、调用 Memory API（<code>execute-api:Invoke</code>）。<code>&lt;rest-api-id&gt;</code> 取 memory 栈输出 <code>MemoryApiArn</code>（<code>arn:aws-cn:execute-api:cn-northwest-1:&lt;account-id&gt;:&lt;rest-api-id&gt;</code>）的最后一段，也就是 <code>&lt;MemoryEndpoint&gt;</code> 主机名里第一个 <code>-</code> 之前的部分：</p>
+<div class="codeblock"><pre><code class="language-bash">aws cloudformation describe-stacks --stack-name agentcore-cn-memory \
+  --query &quot;Stacks[0].Outputs[?OutputKey=='MemoryApiArn'].OutputValue&quot; --output text \
+  --region cn-northwest-1 --profile &lt;cn-profile&gt;
+</code></pre></div>
+<p>日志只能写 Runtime 自己的日志组，令牌只能取本 Runtime 的工作负载身份；<code>Resource: "*"</code> 只留给 API 本身不支持资源级权限的动作（<code>ecr:GetAuthorizationToken</code>、X-Ray、带命名空间条件的 <code>PutMetricData</code>）。改名或加后缀时同步替换 <code>memory_cs_agent</code>：</p>
 <div class="codeblock"><pre><code class="language-bash">cat &gt; policy.json &lt;&lt;'EOF'
 {
   &quot;Version&quot;: &quot;2012-10-17&quot;,
@@ -1077,7 +1072,9 @@ aws iam create-role --role-name memory-cs-agent-runtime \
      &quot;Resource&quot;: [&quot;arn:aws-cn:bedrock-agentcore:cn-northwest-1:&lt;account-id&gt;:workload-identity-directory/default&quot;,
                   &quot;arn:aws-cn:bedrock-agentcore:cn-northwest-1:&lt;account-id&gt;:workload-identity-directory/default/workload-identity/memory_cs_agent*&quot;]},
     {&quot;Effect&quot;: &quot;Allow&quot;, &quot;Action&quot;: &quot;secretsmanager:GetSecretValue&quot;,
-     &quot;Resource&quot;: &quot;arn:aws-cn:secretsmanager:cn-northwest-1:&lt;account-id&gt;:secret:&lt;secret-name&gt;-*&quot;}
+     &quot;Resource&quot;: &quot;arn:aws-cn:secretsmanager:cn-northwest-1:&lt;account-id&gt;:secret:&lt;secret-name&gt;-*&quot;},
+    {&quot;Effect&quot;: &quot;Allow&quot;, &quot;Action&quot;: &quot;execute-api:Invoke&quot;,
+     &quot;Resource&quot;: &quot;arn:aws-cn:execute-api:cn-northwest-1:&lt;account-id&gt;:&lt;rest-api-id&gt;/prod/*/*&quot;}
   ]
 }
 EOF
@@ -1086,9 +1083,9 @@ aws iam put-role-policy --role-name memory-cs-agent-runtime --policy-name inline
 rm trust.json policy.json
 </code></pre></div>
 <p>secret ARN 末尾的 <code>-*</code> 匹配 Secrets Manager 自动追加的 6 位随机后缀。ECR 资源可以收紧到 <code>repository/agentcore-cn/memory-cs-agent</code>。</p>
-<p><strong>不需要</strong> Bedrock 权限（模型走 OpenAI 兼容端点），也<strong>不需要</strong>任何 Memory 的 IAM 权限：自建服务不评估 IAM 策略，它只用身份头确认调用方是 <code>assumed-role/memory-cs-agent-runtime/...</code>，再与允许列表比对（默认 <code>assumed-role/*</code> 已包含；收紧允许列表时要把这个角色加进 <code>memoryAllowedPrincipals</code>）。预签名 STS <code>GetCallerIdentity</code> 本身也不需要权限。</p>
+<p><strong>不需要</strong> Bedrock 权限（模型走 OpenAI 兼容端点），也不需要 <code>bedrock-agentcore:*</code> 的 Memory 权限（自建服务不经过它们）。Memory 只需要最后一条 <code>execute-api:Invoke</code>：资源 <code>&lt;MemoryApiArn&gt;/prod/*/*</code> 覆盖 stage <code>prod</code> 下所有方法和路径，需要时可以收紧到具体方法 / 路径。另外，API 的资源策略也必须放行这个角色：部署参数 <code>memoryAllowedPrincipals</code> 要包含 <code>arn:aws-cn:iam::&lt;account-id&gt;:role/memory-cs-agent-runtime</code>（部署手册的 <code>CTX</code> 已写好；角色名加了后缀时同步修改并重新部署）。</p>
 <h4 id="3b-子网和安全组">3b. 子网和安全组</h4>
-<p>Runtime 要放进 Memory 服务所在 VPC 的<strong>私有子网</strong>（有 NAT 出网：拉镜像、写日志、调模型端点和 STS）。foundation 栈新建的 VPC 可以按标签查到：</p>
+<p>Runtime 要放进 Memory 服务所在 VPC 的<strong>私有子网</strong>（有 NAT 出网：拉镜像、写日志、调模型端点）。foundation 栈新建的 VPC 可以按标签查到：</p>
 <div class="codeblock"><pre><code class="language-bash">VPC_ID=$(aws ec2 describe-vpcs --region cn-northwest-1 --profile &lt;cn-profile&gt; \
   --filters Name=tag:aws:cloudformation:stack-name,Values=agentcore-cn-foundation \
   --query 'Vpcs[0].VpcId' --output text)
@@ -1098,7 +1095,7 @@ aws ec2 describe-subnets --region cn-northwest-1 --profile &lt;cn-profile&gt; \
 aws ec2 create-security-group --group-name memory-cs-agent-runtime --description &quot;memory-cs-agent runtime&quot; \
   --vpc-id $VPC_ID --query GroupId --output text --region cn-northwest-1 --profile &lt;cn-profile&gt;   # 记为 &lt;runtime-sg&gt;
 </code></pre></div>
-<p>复用已有 VPC（<code>-c vpcId=...</code>）时，标签过滤不适用，直接填那个 VPC 的私有子网。新建的安全组默认没有入站规则、允许全部出站，正好满足要求：Runtime 只需主动访问 ALB 的 443 端口（HTTP 验证部署时为 80），ALB 的安全组已放行整个 VPC CIDR，不用改。</p>
+<p>复用已有 VPC（<code>-c vpcId=...</code>）时，标签过滤不适用，直接填那个 VPC 的私有子网。新建的安全组默认没有入站规则、允许全部出站，正好满足要求：Runtime 只需主动访问 <code>execute-api</code> 终端节点的 443 端口，终端节点的安全组已放行整个 VPC CIDR，不用改。限制出站时，至少允许 TCP 443 到 VPC CIDR。</p>
 <h4 id="3c-创建-runtime">3c. 创建 Runtime</h4>
 <p>用 <code>examples/memory-cs-agent/deploy/create_runtime.py</code>（boto3）创建并等待 <code>READY</code>：</p>
 <div class="codeblock"><pre><code class="language-python">&quot;&quot;&quot;Create the VPC-mode AgentCore Runtime for the customer service agent and wait until READY.
@@ -1194,7 +1191,7 @@ print(status, runtime[&quot;agentRuntimeArn&quot;])
 export RUNTIME_ARN=&lt;Runtime ARN&gt;     # arn:aws-cn:bedrock-agentcore:cn-northwest-1:&lt;account-id&gt;:runtime/&lt;runtime-id&gt;
 </code></pre></div>
 <p>状态变成 <code>CREATE_FAILED</code> 时，<code>get-agent-runtime</code> 返回的 <code>failureReason</code> 说明原因（常见：角色刚建好还没生效、镜像不是 ARM64）。</p>
-<p><strong>快捷方式</strong>：<code>tests/live/runtime_testbed.py setup</code> 用 boto3 一次完成 3a–3c（按上面的标签找子网、建安全组 <code>agentcore-cn-test-runtime</code>、建同样权限的角色 <code>agentcore-cn-test-runtime</code>、创建 Runtime 并轮询到 <code>READY</code>，状态写入 <code>tests/live/.runtime.json</code>）。它授予的 secret 权限是 <code>agentcore-cn/model-*</code>，用其他 secret 名时设置环境变量 <code>MODEL_SECRET_NAME</code>；<code>invoke</code> 只打印回答文本，加 <code>--raw</code> 才打印完整响应（可能含召回的用户数据）：</p>
+<p><strong>快捷方式</strong>：<code>tests/live/runtime_testbed.py setup</code> 用 boto3 一次完成 3a–3c（按上面的标签找子网、建安全组 <code>agentcore-cn-test-runtime</code>、建同样权限的角色 <code>agentcore-cn-test-runtime</code>、创建 Runtime 并轮询到 <code>READY</code>，状态写入 <code>tests/live/.runtime.json</code>）。它授予的 secret 权限是 <code>agentcore-cn/model-*</code>，用其他 secret 名时设置环境变量 <code>MODEL_SECRET_NAME</code>；Memory 权限是 <code>&lt;MemoryApiArn&gt;/prod/*/*</code> 的 <code>execute-api:Invoke</code>（从 <code>&lt;STACK_PREFIX&gt;-memory</code> 栈的输出读取）。这个角色也要在部署参数 <code>memoryAllowedPrincipals</code> 里（<code>arn:aws-cn:iam::&lt;account-id&gt;:role/agentcore-cn-test-runtime</code>），否则 Memory 调用返回 403；<code>invoke</code> 只打印回答文本，加 <code>--raw</code> 才打印完整响应（可能含召回的用户数据）：</p>
 <div class="codeblock"><pre><code class="language-bash">cd &lt;repo&gt;/tests/live
 AWS_PROFILE=&lt;cn-profile&gt; AWS_REGION=cn-northwest-1 RUNTIME_NAME=memory_cs_agent MODEL_SECRET_NAME=&lt;secret-name&gt; python runtime_testbed.py setup \
   --image &lt;account-id&gt;.dkr.ecr.cn-northwest-1.amazonaws.com.cn/agentcore-cn/memory-cs-agent:&lt;tag&gt; \
@@ -1296,7 +1293,7 @@ python b4_invoke.py --actor alice --session alice-runtime-s0001-aaaaaaaaaaaaaaaa
   &quot;你好，我是客户 C-1001。以后请用中文、要点式简短回复我。&quot;
 python b4_invoke.py --actor alice --session alice-runtime-s0001-aaaaaaaaaaaaaaaaaaaa &quot;帮我看看最近的订单&quot;
 </code></pre></div>
-<p><strong>说明</strong>：两次调用用同一个 session。Runtime 里每一轮的流程：<code>main.py</code> 取 <code>context.session_id</code> 和 payload 的 <code>actor_id</code> → Strands session manager 先 ListEvents 恢复本 session 历史 → CreateEvent 写入用户这句话 → 对 4 个 namespace 各一次 RetrieveMemoryRecords → 调模型、调工具 → 每条 assistant / 工具消息再 CreateEvent。这些 Memory 调用都被 <code>agentcore-cn</code> 改写到内网 ALB。第 2 轮能接上，靠的是 ListEvents 恢复出的第 1 轮对话（短期记忆）。</p>
+<p><strong>说明</strong>：两次调用用同一个 session。Runtime 里每一轮的流程：<code>main.py</code> 取 <code>context.session_id</code> 和 payload 的 <code>actor_id</code> → Strands session manager 先 ListEvents 恢复本 session 历史 → CreateEvent 写入用户这句话 → 对 4 个 namespace 各一次 RetrieveMemoryRecords → 调模型、调工具 → 每条 assistant / 工具消息再 CreateEvent。这些 Memory 调用都被 <code>agentcore-cn</code> 改写到 <code>&lt;MemoryEndpoint&gt;</code>（私有 API Gateway）。第 2 轮能接上，靠的是 ListEvents 恢复出的第 1 轮对话（短期记忆）。</p>
 <p><strong>预期结果</strong>：第 1 轮 agent 调 <code>lookup_customer</code> 识别出客户，按要求用中文要点回复；第 2 轮<strong>不再要求提供客户 ID</strong>，直接调 <code>get_order_history</code> 列出两笔订单。2026-11-13 实测：</p>
 <div class="codeblock"><pre><code class="language-text"># 第 1 轮（要点）：问候 Sarah Johnson，确认账户状态 active，之后中文、要点式回复
 # 第 2 轮（要点）：直接列出
@@ -1305,7 +1302,7 @@ python b4_invoke.py --actor alice --session alice-runtime-s0001-aaaaaaaaaaaaaaaa
 </code></pre></div>
 <h3 id="s6">S6. 查看抽取出的长期记录（检查 ②）</h3>
 <p><strong>目的</strong>：确认 worker 已从会话 1 的事件里异步抽取出长期记录，并看看记录的内容。</p>
-<p><strong>命令</strong>（在 VPC 内：方式 A 在本机、端口转发保持运行；方式 B 在验收主机上。<code>MEMORY_ID</code> 是 S2 的 memory id）：</p>
+<p><strong>命令</strong>（在 VPC 内：在验收主机上，即方式 B。<code>MEMORY_ID</code> 是 S2 的 memory id）：</p>
 <div class="codeblock"><pre><code class="language-bash">python - &lt;&lt;'EOF'
 import os, time, boto3
 
@@ -1417,7 +1414,7 @@ EOF
 <div class="callout bad"><b>DeleteMemory 会删除这个 memory 的数据</b>
 <p>DeleteMemory 会立即删除这个 memory 的所有事件，并尽力删除它的长期记录（返回的状态是 <code>DELETING</code>；长期记录删除失败时服务只记 warning 日志，可能有残留）。只删示例 memory，不要在生产 memory 上执行。</p>
 </div>
-<p>不再需要验收主机时，在部署手册的 <code>CTX</code> 里改成 <code>-c memoryAcceptanceHost=false</code>，重新 <code>cdk deploy agentcore-cn-memory</code> 即可删除它（见 <a href="deploy.html#quick">部署手册 · 快速部署</a> 第 9 步“收尾”）。</p>
+<p>不再需要验收主机时，在部署手册的 <code>CTX</code> 里改成 <code>-c memoryAcceptanceHost=false</code>，重新 <code>cdk deploy agentcore-cn-memory</code> 即可删除它（见 <a href="deploy.html#quick">部署手册 · 快速部署</a> 第 8 步“收尾”）。</p>
 <p><strong>预期结果</strong>：Runtime、安全组、角色删除成功；memory 脚本打印 <code>deleted</code>。</p>
 <h2 id="faq"><span class="num">4</span>常见问题</h2>
 <div class="table-wrap"><table>
@@ -1429,20 +1426,24 @@ EOF
 </thead>
 <tbody>
 <tr>
-<td>调 Memory 返回 <code>AccessDeniedException: Missing caller identity</code></td>
-<td>进程里没加载 <code>agentcore-cn</code>（没装、<code>.pth</code> 被禁用、client 在 <code>install()</code> 之前创建），或者用的是 AWS CLI。装包并设置 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code>，用 Python 调用</td>
+<td>调 Memory 返回 403 <code>Missing Authentication Token</code></td>
+<td>请求没有签名：进程里没加载 <code>agentcore-cn</code>（没装、<code>.pth</code> 被禁用、client 在 <code>install()</code> 之前创建），或者用的是 AWS CLI / curl；也可能是 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> 漏了末尾的 <code>/prod</code>。装包并设置完整的 <code>&lt;MemoryEndpoint&gt;</code>，用 Python 调用</td>
 </tr>
 <tr>
-<td>返回 <code>… is not allowed to access this memory service</code></td>
-<td>调用方 ARN 不在允许列表。本机用 IAM 用户时最常见：换成 assumed-role 身份（SSO 角色，或 <code>aws sts assume-role</code> 得到的临时凭证），或调整部署参数 <code>memoryAllowedPrincipals</code></td>
+<td>返回 403 <code>User: … is not authorized to perform: execute-api:Invoke on resource: …</code></td>
+<td>调用方角色不在 <code>memoryAllowedPrincipals</code> 里，或角色的身份策略没有 <code>execute-api:Invoke</code>（<a href="#s3">S3</a>）。把角色 ARN 加进 <code>memoryAllowedPrincipals</code> 重新部署，并补上身份策略</td>
+</tr>
+<tr>
+<td>返回 403 <code>Forbidden</code></td>
+<td>请求不是经部署 VPC 的 <code>execute-api</code> 终端节点进来的（例如从另一个 VPC 调用）。在部署 VPC 内调用</td>
 </tr>
 <tr>
 <td>本机脚本连不上 <code>&lt;MemoryEndpoint&gt;</code></td>
-<td>ALB 是内网的。用 <a href="#prepare">端口转发</a>，并把 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> 设为 <code>http://localhost:18080</code></td>
+<td>它是部署 VPC 内的私有 API。在验收主机上运行（<a href="#prepare">准备</a> 方式 B）</td>
 </tr>
 <tr>
 <td>Runtime 里调 Memory 超时 / 连接失败</td>
-<td>Runtime 不是 VPC 模式，或子网 / 安全组不对。在验收主机上 <code>curl &lt;MemoryEndpoint&gt;/ping</code> 对照</td>
+<td>Runtime 不是 VPC 模式、不在部署 VPC，或安全组不允许出站 443。在验收主机上 <code>curl -X POST &lt;MemoryEndpoint&gt;/memories/</code> 对照（应很快返回 403 <code>Missing Authentication Token</code>）</td>
 </tr>
 <tr>
 <td>所有用户的记忆混在一起，<code>ListActors</code> 只有 <code>default-user</code></td>

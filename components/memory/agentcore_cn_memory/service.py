@@ -14,7 +14,7 @@ from . import strategies as strat
 from .config import Settings
 from .db import Database
 from .engine import RecordStore
-from .errors import ConflictException, ResourceNotFoundException, ValidationException
+from .errors import ResourceNotFoundException, ValidationException
 from .serde import decode_token, encode_token, from_epoch, new_event_id, now, page_size, random_suffix, require, to_epoch
 
 _MEMORY_NAME = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]{0,47}$")

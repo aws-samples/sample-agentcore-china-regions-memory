@@ -5,27 +5,21 @@ Identity, Code Interpreter, Browser and Gateway, which ARE available natively in
 whole service endpoint (``AWS_ENDPOINT_URL_BEDROCK_AGENTCORE``) would hijack those too, so we hook botocore's
 ``before-sign`` event and rewrite the URL only for Memory operations.
 
-The self-hosted service cannot verify SigV4 for ``bedrock-agentcore``, so each rerouted request also carries a
-presigned STS ``GetCallerIdentity`` URL signed with the same credentials. The service calls STS with it to learn the
-caller's IAM identity (the pattern used by HashiCorp Vault's AWS auth method).
+The self-hosted service sits behind a private API Gateway REST API with ``AWS_IAM`` authorization, so the rerouted
+request is SigV4-signed for ``execute-api`` with the caller's own credentials: API Gateway verifies the signature and
+evaluates IAM (resource policy + identity policy). The SDK adds no credentials of its own.
 """
 
 from __future__ import annotations
 
-import base64
-import json
 import os
-import threading
-import time
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 import botocore.handlers
 import botocore.session
-from botocore.auth import SigV4QueryAuth
-from botocore.awsrequest import AWSRequest
 
 ENDPOINT_ENV = "AGENTCORE_CN_MEMORY_ENDPOINT"
-IDENTITY_HEADER = "X-AgentCore-CN-Identity"
+SIGNING_NAME = "execute-api"  # API Gateway verifies the SigV4 signature
 
 DATA_PLANE_OPERATIONS = frozenset(
     {
@@ -54,43 +48,27 @@ _ROUTES = {
     "bedrock-agentcore-control": CONTROL_PLANE_OPERATIONS,
 }
 
-_IDENTITY_TTL_SECONDS = 600  # presigned URL is valid for 900s; refresh well before expiry
-_identity_cache: dict[tuple[str, str], tuple[float, str]] = {}
-_identity_lock = threading.Lock()
 _installed = False
 
 
-def _sts_host(region: str) -> str:
-    suffix = "amazonaws.com.cn" if region.startswith("cn-") else "amazonaws.com"
-    return f"sts.{region}.{suffix}"
-
-
-def _identity_header(credentials, region: str) -> str:
-    """Return a cached base64 JSON document holding a presigned STS GetCallerIdentity URL."""
-    frozen = credentials.get_frozen_credentials()
-    key = (frozen.access_key, region)
-    now = time.time()
-    with _identity_lock:
-        cached = _identity_cache.get(key)
-        if cached and cached[0] > now:
-            return cached[1]
-
-    request = AWSRequest(
-        method="GET",
-        url=f"https://{_sts_host(region)}/?Action=GetCallerIdentity&Version=2011-06-15",
-    )
-    SigV4QueryAuth(frozen, "sts", region, expires=900).add_auth(request)
-    value = base64.b64encode(json.dumps({"url": request.url, "headers": {}}).encode()).decode()
-
-    with _identity_lock:
-        _identity_cache[key] = (now + _IDENTITY_TTL_SECONDS, value)
-    return value
+def _bare_memory_id(path: str) -> str:
+    """/memories/<arn-or-id>/... -> /memories/<id>/... (the id is the ARN's last path element)."""
+    prefix = "/memories/"
+    if not path.startswith(prefix):
+        return path
+    segment, sep, rest = path[len(prefix):].partition("/")
+    decoded = unquote(segment)
+    if decoded.startswith("arn:"):
+        segment = decoded.rsplit("/", 1)[-1]
+    return prefix + segment + sep + rest
 
 
 def _rewrite(url: str, endpoint: str) -> str:
     target = urlsplit(endpoint)
     original = urlsplit(url)
-    path = target.path.rstrip("/") + original.path
+    # Memory ids may arrive as full ARNs ("arn:...:memory/<id>"), which botocore puts in the path with an encoded
+    # "/". API Gateway decodes it, so send the bare id; the service resolves both forms the same way.
+    path = target.path.rstrip("/") + _bare_memory_id(original.path)
     return urlunsplit((target.scheme, target.netloc, path, original.query, original.fragment))
 
 
@@ -102,10 +80,8 @@ def _make_handler(service: str):
         if not endpoint or operation_name not in operations:
             return
         request.url = _rewrite(request.url, endpoint)
-        credentials = getattr(request_signer, "_credentials", None)
-        if credentials is not None:
-            region = region_name or getattr(request_signer, "_region_name", None) or "cn-north-1"
-            request.headers[IDENTITY_HEADER] = _identity_header(credentials, region)
+        # botocore reads the signing name from the request context after before-sign: sign for API Gateway.
+        request.context.setdefault("signing", {})["signing_name"] = SIGNING_NAME
 
     handler.__name__ = f"agentcore_cn_route_{service.replace('-', '_')}"
     return handler

@@ -21,9 +21,6 @@ class ResourceNotFoundException(ApiError):
     code, status = "ResourceNotFoundException", 404
 
 
-class AccessDeniedException(ApiError):
-    code, status = "AccessDeniedException", 403
-
 
 class ConflictException(ApiError):
     code, status = "ConflictException", 409

@@ -84,7 +84,6 @@ def stack(postgres_url):
             "EMBEDDING_DIMS": str(DIMS),
             "LLM_BASE_URL": "http://127.0.0.1:9/v1",  # never called: tests use a fake LLM and embedder
             "LLM_MODEL": "test-chat",
-            "MEMORY_ALLOWED_PRINCIPALS": "arn:aws-cn:sts::123456789012:assumed-role/AgentRuntimeRole/*",
             "EMBEDDING_MODEL": "test-embedding",
             "EXTRACTION_DELAY_SECONDS": "0",
             "MEM0_HISTORY_DB": os.path.join(tempfile.mkdtemp(), "history.db"),
@@ -93,7 +92,6 @@ def stack(postgres_url):
     import uvicorn
 
     from agentcore_cn_memory.app import create_app
-    from agentcore_cn_memory.auth import Authenticator
     from agentcore_cn_memory.config import Settings
     from agentcore_cn_memory.db import Database
     from agentcore_cn_memory.engine import RecordStore, build_mem0
@@ -109,22 +107,8 @@ def stack(postgres_url):
     records = RecordStore(mem0, settings)
     chat = FakeChat()
 
-    class RecordingAuthenticator(Authenticator):
-        """Checks the SDK attached a presigned STS URL, without calling STS."""
-
-        seen: list[str] = []
-
-        def _call_sts(self, header):
-            import base64
-
-            url = json.loads(base64.b64decode(header))["url"]
-            assert "Action=GetCallerIdentity" in url and "X-Amz-Signature=" in url
-            self.seen.append(url)
-            return "arn:aws-cn:sts::123456789012:assumed-role/AgentRuntimeRole/session"
-
-    auth = RecordingAuthenticator(settings)
     port = _free_port()
-    server = uvicorn.Server(uvicorn.Config(create_app(MemoryService(db, records, settings), auth), host="127.0.0.1", port=port, log_level="warning"))
+    server = uvicorn.Server(uvicorn.Config(create_app(MemoryService(db, records, settings)), host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     endpoint = f"http://127.0.0.1:{port}"
@@ -136,7 +120,7 @@ def stack(postgres_url):
             time.sleep(0.1)
 
     worker = ExtractionWorker(db, records, chat, settings)
-    yield {"endpoint": endpoint, "worker": worker, "chat": chat, "mem0": mem0, "auth": auth, "db": db}
+    yield {"endpoint": endpoint, "worker": worker, "chat": chat, "mem0": mem0, "db": db}
     server.should_exit = True
     thread.join(timeout=5)
     db.close()

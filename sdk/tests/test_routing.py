@@ -1,6 +1,4 @@
-import base64
-import json
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 import boto3
 import pytest
@@ -45,11 +43,17 @@ def test_memory_data_plane_is_rerouted(captured, monkeypatch):
     url = urlsplit(seen[-1].url)
     assert (url.scheme, url.netloc, url.path) == ("http", "memory.internal:8080", "/base/memories/memory-0000001/actor/a/sessions/s")
 
-    identity = json.loads(base64.b64decode(seen[-1].headers[agentcore_cn.IDENTITY_HEADER]))
-    sts = urlsplit(identity["url"])
-    assert sts.netloc == "sts.cn-north-1.amazonaws.com.cn"
-    query = parse_qs(sts.query)
-    assert query["Action"] == ["GetCallerIdentity"] and "X-Amz-Signature" in query
+    # Signed for API Gateway (AWS_IAM authorization) with the caller's own credentials; no extra identity header.
+    assert "/cn-north-1/execute-api/aws4_request" in _auth(seen[-1])
+    assert "X-AgentCore-CN-Identity" not in seen[-1].headers
+
+
+def test_memory_arn_in_path_becomes_bare_id(captured, monkeypatch):
+    monkeypatch.setenv("AGENTCORE_CN_MEMORY_ENDPOINT", "https://api.example/prod")
+    make, seen = captured
+    arn = "arn:aws-cn:bedrock-agentcore:cn-north-1:123456789012:memory/memory-0000001"
+    make("bedrock-agentcore").list_actors(memoryId=arn)
+    assert urlsplit(seen[-1].url).path == "/prod/memories/memory-0000001/actors"
 
 
 def test_memory_control_plane_is_rerouted(captured, monkeypatch):
@@ -73,7 +77,7 @@ def test_non_memory_operations_stay_native(captured, monkeypatch):
         workloadIdentityToken="t", resourceCredentialProviderName="p", scopes=[], oauth2Flow="M2M"
     )
     assert urlsplit(seen[-1].url).netloc == "bedrock-agentcore.cn-north-1.amazonaws.com.cn"
-    assert agentcore_cn.IDENTITY_HEADER not in seen[-1].headers
+    assert "/bedrock-agentcore/aws4_request" in _auth(seen[-1])
 
     make("bedrock-agentcore-control").list_gateways()
     assert urlsplit(seen[-1].url).netloc == "bedrock-agentcore-control.cn-north-1.amazonaws.com.cn"
@@ -86,15 +90,9 @@ def test_disabled_without_endpoint(captured, monkeypatch):
     assert urlsplit(seen[-1].url).netloc == "bedrock-agentcore.cn-north-1.amazonaws.com.cn"
 
 
-def test_global_region_uses_global_sts(captured, monkeypatch):
-    monkeypatch.setenv("AGENTCORE_CN_MEMORY_ENDPOINT", "http://memory.internal:8080")
-    make, _ = captured
-    seen = []
-    client = boto3.Session(region_name="us-west-2").client("bedrock-agentcore")
-    client.meta.events.register("before-send", lambda request, **_: seen.append(request) or AWSResponse(request.url, 200, {}, _Raw(b"{}")))
-    client.list_actors(memoryId="memory-0000001")
-    identity = json.loads(base64.b64decode(seen[-1].headers[agentcore_cn.IDENTITY_HEADER]))
-    assert urlsplit(identity["url"]).netloc == "sts.us-west-2.amazonaws.com"
+def _auth(request) -> str:
+    value = request.headers["Authorization"]
+    return value.decode() if isinstance(value, bytes) else value
 
 
 def test_ingest_data_is_rerouted(captured, monkeypatch):
@@ -105,4 +103,4 @@ def test_ingest_data_is_rerouted(captured, monkeypatch):
     make("bedrock-agentcore").ingest_data(memoryId="memory-0000001", actorId="a", contentTimestamp=datetime.now(timezone.utc),
                                           source={"inline": {"payload": [{"conversational": {"role": "USER", "content": {"text": "x"}}}]}})
     assert seen[-1].url == "http://memory.internal:8080/memories/memory-0000001/ingest"
-    assert agentcore_cn.IDENTITY_HEADER in seen[-1].headers
+    assert "/execute-api/aws4_request" in _auth(seen[-1])

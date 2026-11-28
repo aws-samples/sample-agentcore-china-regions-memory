@@ -33,6 +33,13 @@ def save(state: dict) -> None:
     STATE.write_text(json.dumps(state, indent=2))
 
 
+def memory_api_arn(s: boto3.Session) -> str:
+    """ARN of the Memory REST API: output MemoryApiArn of the <STACK_PREFIX>-memory stack."""
+    outputs = s.client("cloudformation").describe_stacks(StackName=f"{STACK_PREFIX}-memory")["Stacks"][0]["Outputs"]
+    value = next(o["OutputValue"] for o in outputs if o["OutputKey"] == "MemoryApiArn")
+    return value
+
+
 def setup(args, s: boto3.Session):
     iam, ec2, ctl = s.client("iam"), s.client("ec2"), s.client("bedrock-agentcore-control")
     account = s.client("sts").get_caller_identity()["Account"]
@@ -75,6 +82,8 @@ def setup(args, s: boto3.Session):
          "Resource": [arn("bedrock-agentcore", "workload-identity-directory/default"),
                       arn("bedrock-agentcore", f"workload-identity-directory/default/workload-identity/{runtime_name}-*")]},
         {"Effect": "Allow", "Action": "secretsmanager:GetSecretValue", "Resource": arn("secretsmanager", f"secret:{MODEL_SECRET}-*")},
+        # Memory API: private API Gateway with AWS_IAM authorization (stack output MemoryApiArn).
+        {"Effect": "Allow", "Action": "execute-api:Invoke", "Resource": f"{memory_api_arn(s)}/prod/*/*"},
     ]}))
     time.sleep(10)
 

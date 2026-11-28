@@ -1,7 +1,8 @@
 # Local development: PostgreSQL + pgvector, the API and the extraction worker.
 # LLM / embedding endpoints are taken from your shell or .env (LLM_BASE_URL, LLM_API_KEY, LLM_MODEL, EMBEDDING_*):
 # any OpenAI-compatible service; there is no default provider.
-# Set POSTGRES_PASSWORD in .env (not committed). Ports are published on 127.0.0.1 only; auth is disabled for local use.
+# Set POSTGRES_PASSWORD in .env (not committed). Ports are published on 127.0.0.1 only: in AWS, API Gateway (IAM)
+# authenticates callers; locally nothing but this machine can reach the service.
 services:
   postgres:
     image: pgvector/pgvector:pg16
@@ -27,7 +28,6 @@ services:
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/agentcore_memory
       AWS_REGION: ${AWS_REGION:-cn-north-1}
       MEMORY_ACCOUNT_ID: ${MEMORY_ACCOUNT_ID:-000000000000}
-      MEMORY_AUTH_DISABLED: "true"
       LLM_PROVIDER: ${LLM_PROVIDER:-openai}
       LLM_BASE_URL: ${LLM_BASE_URL:?set LLM_BASE_URL (OpenAI-compatible endpoint)}
       LLM_API_KEY: ${LLM_API_KEY:-}

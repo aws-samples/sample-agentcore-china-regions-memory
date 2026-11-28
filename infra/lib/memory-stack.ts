@@ -1,13 +1,10 @@
-import { Annotations, CfnOutput, Duration, RemovalPolicy, Stack, StackProps } from 'aws-cdk-lib';
+import { CfnOutput, Duration, Stack, StackProps } from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as elbv2 from 'aws-cdk-lib/aws-elasticloadbalancingv2';
 import * as iam from 'aws-cdk-lib/aws-iam';
-import * as acm from 'aws-cdk-lib/aws-certificatemanager';
+import * as apigw from 'aws-cdk-lib/aws-apigateway';
 import * as logs from 'aws-cdk-lib/aws-logs';
-import * as route53 from 'aws-cdk-lib/aws-route53';
-import * as route53Targets from 'aws-cdk-lib/aws-route53-targets';
-import * as s3 from 'aws-cdk-lib/aws-s3';
 import { NagSuppressions } from 'cdk-nag';
 import { Construct } from 'constructs';
 import { AppConfig, ecsImage, modelEnv, modelSecrets } from './config';
@@ -19,7 +16,8 @@ export interface MemoryStackProps extends StackProps {
 }
 
 /**
- * AgentCore Memory replacement: API service behind an internal ALB plus an extraction worker, both on Fargate.
+ * AgentCore Memory replacement: API service behind a private API Gateway (AWS_IAM) and an internal NLB, plus an
+ * extraction worker, both on Fargate.
  * Agents reach it through the agentcore-cn SDK (AGENTCORE_CN_MEMORY_ENDPOINT = the MemoryEndpoint output).
  */
 export class MemoryStack extends Stack {
@@ -36,26 +34,26 @@ export class MemoryStack extends Stack {
       cpuArchitecture: ecs.CpuArchitecture.of(cfg.cpuArchitecture),
       operatingSystemFamily: ecs.OperatingSystemFamily.LINUX,
     };
-    // Caller allow list (fail closed). Outside testMode it must be given explicitly, e.g. the Runtime execution role;
-    // testMode alone falls back to every assumed role in this account. The optional acceptance host is added below.
+    // Callers allowed by the API resource policy (fail closed): IAM role ARNs, wildcards allowed (ArnLike on
+    // aws:PrincipalArn). Outside testMode they must be given explicitly, e.g. the Runtime execution role; testMode
+    // alone falls back to every role in this account. The optional acceptance host's role is added automatically.
     const allowedPrincipals = (cfg.memoryAllowedPrincipals ?? '').split(',').map((p) => p.trim()).filter(Boolean);
     if (allowedPrincipals.length === 0) {
       if (!cfg.testMode) {
-        throw new Error('set -c memoryAllowedPrincipals=arn:aws-cn:sts::<account>:assumed-role/<RuntimeRole>/* '
-          + '(comma-separated; the service denies every caller that is not listed)');
+        throw new Error('set -c memoryAllowedPrincipals=arn:aws-cn:iam::<account>:role/<RuntimeRole> '
+          + '(comma-separated IAM role ARNs; API Gateway denies every caller that is not listed)');
       }
-      allowedPrincipals.push(`arn:${this.partition}:sts::${this.account}:assumed-role/*`);
+      allowedPrincipals.push(`arn:${this.partition}:iam::${this.account}:role/*`);
     }
     const acceptanceRole = cfg.memoryAcceptanceHost ? new iam.Role(this, 'AcceptanceHostRole', {
       assumedBy: new iam.ServicePrincipal('ec2.amazonaws.com'),
       managedPolicies: [iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonSSMManagedInstanceCore')],
     }) : undefined;
-    if (acceptanceRole) allowedPrincipals.push(`arn:${this.partition}:sts::${this.account}:assumed-role/${acceptanceRole.roleName}/*`);
+    if (acceptanceRole) allowedPrincipals.push(acceptanceRole.roleArn);
     const environment = {
       ...modelEnv(cfg),
       MEMORY_ACCOUNT_ID: this.account,
       PORT: '8080',
-      MEMORY_ALLOWED_PRINCIPALS: allowedPrincipals.join(','),
       PGHOST: db.clusterEndpoint.hostname,
       PGPORT: String(db.clusterEndpoint.port),
       PGDATABASE: 'agentcore',
@@ -122,89 +120,120 @@ export class MemoryStack extends Stack {
       circuitBreaker: { rollback: true },
     });
 
-    // Internal only: AgentCore Runtime in VPC mode (or any in-VPC caller) reaches it privately.
-    const albSg = new ec2.SecurityGroup(this, 'AlbSg', { vpc: foundation.vpc });
-    // HTTPS when a certificate is given (recommended); otherwise plain HTTP inside the VPC (non-production default).
-    const https = Boolean(cfg.memoryCertificateArn);
-    if (https !== Boolean(cfg.memoryDomainName)) {
-      throw new Error('memoryCertificateArn and memoryDomainName must be set together (HTTPS listener)');
-    }
-    if (!https && !cfg.allowPlainHttp && !cfg.testMode) {
-      throw new Error('set -c memoryCertificateArn=... -c memoryDomainName=... for HTTPS, or -c allowPlainHttp=true '
-        + 'to accept plain HTTP inside the VPC (evaluation only)');
-    }
-    albSg.addIngressRule(ec2.Peer.ipv4(foundation.vpc.vpcCidrBlock), ec2.Port.tcp(https ? 443 : 80), 'in-VPC callers');
-    const alb = new elbv2.ApplicationLoadBalancer(this, 'Alb', {
+    // Entry point: a private REST API with AWS_IAM authorization. API Gateway verifies the caller's SigV4 signature and
+    // evaluates IAM (resource policy below + the caller's identity policy); the service has no authentication code.
+    // Only API Gateway reaches the service: the NLB accepts PrivateLink traffic from the VPC link and nothing else.
+    const nlbSg = new ec2.SecurityGroup(this, 'NlbSg', {
+      vpc: foundation.vpc,
+      allowAllOutbound: false,
+      description: 'memory NLB: no inbound rules; reached only through the API Gateway VPC link (PrivateLink)',
+    });
+    nlbSg.addEgressRule(ec2.Peer.securityGroupId(sg.securityGroupId), ec2.Port.tcp(8080), 'to memory api tasks');
+    const nlb = new elbv2.NetworkLoadBalancer(this, 'Nlb', {
       vpc: foundation.vpc,
       internetFacing: false,
-      securityGroup: albSg,
       vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
+      securityGroups: [nlbSg],
+      // Inbound rules (none) apply to all non-PrivateLink traffic, so other hosts in the VPC cannot bypass API Gateway.
+      enforceSecurityGroupInboundRulesOnPrivateLinkTraffic: false,
     });
-    // ALB access logs (cdk_nag AwsSolutions-ELB2). ALB log delivery requires SSE-S3 on the bucket.
-    const albLogs = new s3.Bucket(this, 'AlbLogs', {
-      enforceSSL: true,
-      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
-      encryption: s3.BucketEncryption.S3_MANAGED,
-      lifecycleRules: [{ expiration: Duration.days(90) }],
-      // Always retained: the ALB delivers logs up to ~5 minutes late, so emptying the bucket on stack deletion races
-      // with late deliveries and the delete fails. Remove it by hand after the stack (docs/deploy.html#cleanup).
-      removalPolicy: RemovalPolicy.RETAIN,
-    });
-    NagSuppressions.addResourceSuppressions(albLogs, [
-      { id: 'AwsSolutions-S1', reason: 'This bucket only receives ALB access logs; logging it again would add a second log bucket with no new information.' },
-    ]);
-    alb.logAccessLogs(albLogs, 'memory-alb');
-    NagSuppressions.addResourceSuppressions(albSg, [
-      { id: 'AwsSolutions-EC23', reason: 'Ingress is limited to the VPC CIDR (resolved at deploy time), not 0.0.0.0/0.' },
-    ]);
-    // open: false keeps CDK from adding a 0.0.0.0/0 ingress rule; only the VPC CIDR rule above applies.
-    let listener: elbv2.ApplicationListener;
-    if (https) {
-      // TLS terminates at the ALB (TLS 1.2+ policy); the ALB-to-task hop stays inside the task security group.
-      listener = alb.addListener('Https', {
-        port: 443,
-        open: false,
-        certificates: [acm.Certificate.fromCertificateArn(this, 'Certificate', cfg.memoryCertificateArn!)],
-        sslPolicy: elbv2.SslPolicy.RECOMMENDED_TLS,
-      });
-      // Private hosted zone so in-VPC callers resolve the certificate's name to the internal ALB.
-      const zone = new route53.PrivateHostedZone(this, 'Zone', { zoneName: cfg.memoryDomainName!, vpc: foundation.vpc });
-      new route53.ARecord(this, 'Alias', { zone, target: route53.RecordTarget.fromAlias(new route53Targets.LoadBalancerTarget(alb)) });
-    } else {
-      // NON-PRODUCTION DEFAULT: plain HTTP inside the VPC. Memory content and the presigned STS identity header are not
-      // encrypted in transit. For production deploy with -c memoryCertificateArn=... -c memoryDomainName=...
-      // (docs/deploy.html).
-      listener = alb.addListener('Http', { port: 80, open: false });
-      Annotations.of(listener).addWarningV2('agentcore-cn:alb-http',
-        'Memory ALB listens on plain HTTP inside the VPC (evaluation only, allowPlainHttp or testMode). Pass -c memoryCertificateArn=... -c memoryDomainName=... for HTTPS.');
-    }
-    listener.addTargets('Api', {
+    nlb.addListener('Api', { port: 8080, protocol: elbv2.Protocol.TCP }).addTargets('Api', {
       port: 8080,
-      protocol: elbv2.ApplicationProtocol.HTTP,
       targets: [api],
-      healthCheck: { path: '/ping', interval: Duration.seconds(15) },
+      healthCheck: { protocol: elbv2.Protocol.HTTP, path: '/ping', interval: Duration.seconds(15) },
       deregistrationDelay: Duration.seconds(30),
     });
-    sg.addIngressRule(albSg, ec2.Port.tcp(8080), 'from ALB');
+    sg.addIngressRule(nlbSg, ec2.Port.tcp(8080), 'from the NLB (API Gateway VPC link)');
+    NagSuppressions.addResourceSuppressions(nlb, [
+      { id: 'AwsSolutions-ELB2', reason: 'NLB access logs exist only for TLS listeners; this NLB is reached only by API Gateway over the '
+        + 'VPC link, and every call is logged by the service audit log (caller ARN, operation, memory id, status).' },
+    ]);
 
-    this.endpoint = https ? `https://${cfg.memoryDomainName}` : `http://${alb.loadBalancerDnsName}`;
+    // Interface endpoint for execute-api in this VPC. Private DNS stays off so other private APIs and execute-api
+    // calls in a shared VPC are unaffected; callers use the endpoint-specific host name in MemoryEndpoint.
+    const vpceSg = new ec2.SecurityGroup(this, 'ApiEndpointSg', { vpc: foundation.vpc, description: 'execute-api endpoint: HTTPS from the VPC' });
+    vpceSg.addIngressRule(ec2.Peer.ipv4(foundation.vpc.vpcCidrBlock), ec2.Port.tcp(443), 'in-VPC callers (HTTPS)');
+    NagSuppressions.addResourceSuppressions(vpceSg, [
+      { id: 'AwsSolutions-EC23', reason: 'Ingress is limited to the VPC CIDR (resolved at deploy time), not 0.0.0.0/0.' },
+    ]);
+    const endpoint = new ec2.InterfaceVpcEndpoint(this, 'ApiEndpoint', {
+      vpc: foundation.vpc,
+      service: ec2.InterfaceVpcEndpointAwsService.APIGATEWAY,
+      privateDnsEnabled: false,
+      subnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
+      securityGroups: [vpceSg],
+    });
+
+    const invoke = (effect: iam.Effect, conditions: Record<string, unknown>) => new iam.PolicyStatement({
+      effect, principals: [new iam.AnyPrincipal()], actions: ['execute-api:Invoke'], resources: ['execute-api:/*'], conditions,
+    });
+    const restApi = new apigw.RestApi(this, 'Api', {
+      restApiName: `${cfg.prefix}-memory`,
+      description: 'AgentCore Memory API (China Regions), private, AWS_IAM authorization',
+      endpointConfiguration: { types: [apigw.EndpointType.PRIVATE], vpcEndpoints: [endpoint] },
+      policy: new iam.PolicyDocument({ statements: [
+        // Fail closed: only the listed caller roles, and only through this VPC's endpoint.
+        invoke(iam.Effect.ALLOW, { StringEquals: { 'aws:SourceVpce': endpoint.vpcEndpointId }, ArnLike: { 'aws:PrincipalArn': allowedPrincipals } }),
+        invoke(iam.Effect.DENY, { StringNotEquals: { 'aws:SourceVpce': endpoint.vpcEndpointId } }),
+      ] }),
+      deployOptions: { stageName: 'prod', throttlingRateLimit: 200, throttlingBurstLimit: 400 },
+      cloudWatchRole: false,
+      defaultMethodOptions: { authorizationType: apigw.AuthorizationType.IAM },
+    });
+    const vpcLink = new apigw.VpcLink(this, 'VpcLink', { targets: [nlb] });
+    const integration = new apigw.Integration({
+      type: apigw.IntegrationType.HTTP_PROXY,
+      integrationHttpMethod: 'ANY',
+      uri: `http://${nlb.loadBalancerDnsName}:8080/{proxy}`,
+      options: {
+        connectionType: apigw.ConnectionType.VPC_LINK,
+        vpcLink,
+        requestParameters: {
+          'integration.request.path.proxy': 'method.request.path.proxy',
+          // The verified caller, for the service's audit log (overwrites any client-supplied value).
+          'integration.request.header.X-AgentCore-CN-Caller': 'context.identity.userArn',
+        },
+      },
+    });
+    restApi.root.addResource('{proxy+}').addMethod('ANY', integration, {
+      authorizationType: apigw.AuthorizationType.IAM,
+      requestParameters: { 'method.request.path.proxy': true },
+    });
+    NagSuppressions.addResourceSuppressions(restApi, [
+      { id: 'AwsSolutions-APIG1', reason: 'Stage access logging needs the account-wide API Gateway CloudWatch role, which this sample '
+        + 'does not change; the service writes an audit line per call (caller ARN, operation, memory id, status).' },
+      { id: 'AwsSolutions-APIG6', reason: 'Execution logging needs the account-wide API Gateway CloudWatch role (see APIG1).' },
+      { id: 'AwsSolutions-APIG2', reason: 'The service validates every request against the AgentCore Memory API shapes and returns '
+        + 'ValidationException, as the native API does.' },
+      { id: 'AwsSolutions-APIG3', reason: 'Private API reachable only through an interface endpoint in this VPC and only by the '
+        + 'listed IAM roles; AWS WAF is optional hardening.' },
+      { id: 'AwsSolutions-COG4', reason: 'Callers are AWS workloads (AgentCore Runtime roles) authorized with AWS_IAM (SigV4), not Cognito users.' },
+    ], true);
+
+    this.endpoint = `https://${restApi.restApiId}-${endpoint.vpcEndpointId}.execute-api.${this.region}.${this.urlSuffix}/prod`;
     new CfnOutput(this, 'MemoryEndpoint', {
       value: this.endpoint,
-      description: 'Set as AGENTCORE_CN_MEMORY_ENDPOINT on the AgentCore Runtime',
+      description: 'Set as AGENTCORE_CN_MEMORY_ENDPOINT on the AgentCore Runtime (reachable only from this VPC)',
+    });
+    new CfnOutput(this, 'MemoryApiArn', {
+      value: this.formatArn({ service: 'execute-api', resource: restApi.restApiId }),
+      description: 'Memory API ARN; grant callers execute-api:Invoke on <MemoryApiArn>/prod/*/*',
     });
 
     if (cfg.memoryAcceptanceHost) {
-      // Acceptance host: the ALB is internal, so the acceptance scripts must run inside the VPC. Reached only through
-      // SSM Session Manager (no inbound rules, no key pair); its role is added to MEMORY_ALLOWED_PRINCIPALS above. Remove with -c memoryAcceptanceHost=false.
+      // Acceptance host: the API is private to this VPC, so the acceptance scripts must run inside the VPC. Reached only through
+      // SSM Session Manager (no inbound rules, no key pair); its role is added to the API resource policy above. Remove with -c memoryAcceptanceHost=false.
       const hostSg = new ec2.SecurityGroup(this, 'AcceptanceHostSg', {
         vpc: foundation.vpc,
         allowAllOutbound: true,
         description: 'memory acceptance host: no inbound',
       });
       const role = acceptanceRole!;
+      role.addToPolicy(new iam.PolicyStatement({ actions: ['execute-api:Invoke'], resources: [restApi.arnForExecuteApi('*', '/*', 'prod')] }));
       NagSuppressions.addResourceSuppressions(role, [
         { id: 'AwsSolutions-IAM4', reason: 'AmazonSSMManagedInstanceCore is the AWS-maintained minimum for Session Manager access.' },
-      ]);
+        { id: 'AwsSolutions-IAM5', reason: 'execute-api:Invoke on every route of this one Memory API (stage/method/path wildcards), which the acceptance scripts exercise.' },
+      ], true);
       foundation.modelSecret.grantRead(role);   // acceptance agent's model credentials (same secret as the service)
       const host = new ec2.Instance(this, 'AcceptanceHost', {
         vpc: foundation.vpc,

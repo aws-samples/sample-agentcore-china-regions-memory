@@ -22,7 +22,7 @@ Strands `AgentCoreMemorySessionManager`、直接调用 boto3。其他基于 boto
 
 ```bash
 pip install <repo>/sdk              # 尚未发布到 PyPI：从源码安装，或把 sdk/ 构建成 wheel 放进 agent 镜像
-export AGENTCORE_CN_MEMORY_ENDPOINT=https://memory.agentcore.internal   # the MemoryEndpoint stack output
+export AGENTCORE_CN_MEMORY_ENDPOINT=https://<rest-api-id>-<vpce-id>.execute-api.<region>.amazonaws.com.cn/prod   # memory 栈输出 MemoryEndpoint
 ```
 
 包里带了一个 `agentcore_cn.pth`，Python 启动时自动执行：**设置了 `AGENTCORE_CN_MEMORY_ENDPOINT` 才启用**，未设置则什么都不做。
@@ -37,24 +37,28 @@ agentcore_cn.install()
 
 | 环境变量 | 说明 |
 |---|---|
-| `AGENTCORE_CN_MEMORY_ENDPOINT` | 自建 Memory 服务地址（可带路径前缀）。未设置时不做任何路由 |
+| `AGENTCORE_CN_MEMORY_ENDPOINT` | 自建 Memory 服务地址（可带路径前缀，部署后是带 stage `/prod` 的 `MemoryEndpoint`）。未设置时不做任何路由 |
 | `AGENTCORE_CN_AUTOLOAD` | 设为 `false` 可关闭 `.pth` 自动加载 |
 
 ## 认证
 
-自建服务无法验证发给 `bedrock-agentcore` 的 SigV4 签名，所以 SDK 会用**同一套凭证**额外预签名一个
-`sts:GetCallerIdentity` 请求（区域化端点，中国区为 `sts.<region>.amazonaws.com.cn`），放在请求头 `X-AgentCore-CN-Identity` 中；
-服务端拿它调用 STS 得到调用方 IAM ARN，再按允许列表授权（与 HashiCorp Vault AWS auth 的做法相同）。
+自建服务部署在私有 API Gateway REST API 后面，所有方法用 `AWS_IAM` 授权。SDK 对被改写的 Memory 请求做两件事：
 
-- `GetCallerIdentity` 不需要任何 IAM 权限，Runtime 执行角色无需新增策略。
-- 预签名 URL 有效期 900 秒，SDK 缓存 10 分钟后重新生成。
-- 访问控制在服务端用 `MEMORY_ALLOWED_PRINCIPALS` 配置（见 memory 服务 README）。
+- 把签名服务名改成 `execute-api`，botocore 随后用**调用方自己的凭证**（Runtime 里是执行角色）做 SigV4 签名，由 API Gateway 验签并评估 IAM（API 资源策略 + 调用方的身份策略）。SDK 不加任何额外请求头或凭证；
+- 路径里的 memory ARN 改成裸 memoryId（API Gateway 会解码 ARN 里编码过的 `/`）。
+
+调用方需要：
+
+- 角色 ARN 在部署参数 `memoryAllowedPrincipals` 里（写进 API 资源策略）；IAM 用户也可以，列表里写 `arn:aws-cn:iam::<account-id>:user/<name>`；
+- 身份策略允许 `execute-api:Invoke`，资源为 `<MemoryApiArn>/prod/*/*`（`MemoryApiArn` 是 memory 栈输出）；
+- client 的区域与 API 所在区域一致（SigV4 签名范围包含区域）；
+- 在部署 VPC 内调用（私有 API 只能经该 VPC 的 `execute-api` 接口终端节点访问）。
 
 ## 限制
 
-- 只拦截 botocore（Python）。TypeScript SDK / 其他语言需要自行把 Memory 调用指向自建服务。
+- 只拦截 botocore（Python）。TypeScript SDK / 其他语言需要自行把 Memory 调用指向自建服务，并按 `execute-api` 做 SigV4 签名。
 - 在 `install()` 之前**已经创建**的 boto3 client 不会被拦截（`.pth` 自动加载时不存在此问题）。
-- Memory 服务的网络需要对 Runtime 可达：Runtime 使用 VPC 网络模式，Memory 服务放在同一 VPC 的内网 ALB 后面。
+- Memory 服务的网络需要对 Runtime 可达：Runtime 使用 VPC 网络模式，放在 Memory 部署 VPC 的私有子网，安全组允许出站 443。
 
 
 ## 测试

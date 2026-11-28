@@ -30,9 +30,18 @@ def test_audit_line_and_top_k_bound(agentcore_env, caplog):
                 data.retrieve_memory_records(memoryId=memory_id, namespace="/", searchCriteria={"searchQuery": "x", "topK": 101})
         assert err.value.response["Error"]["Code"] == "ValidationException"
         lines = [r.getMessage() for r in caplog.records if r.name == "agentcore_cn_memory.audit"]
-        assert any(f"operation=list_actors memory={memory_id} status=200" in line and "caller=arn:aws-cn:sts::" in line
-                   for line in lines)
+        # No API Gateway in front of the test server, so the caller is "-"; behind API Gateway it is the IAM ARN.
+        assert any(f"operation=list_actors memory={memory_id} status=200" in line for line in lines)
         assert any("operation=retrieve_records" in line and "status=400" in line for line in lines)
-        assert not any("X-AgentCore-CN-Identity" in line or "Signature" in line for line in lines)
+        assert not any("Signature" in line or "Authorization" in line for line in lines)
     finally:
         control.delete_memory(memoryId=memory_id)
+
+
+def test_audit_uses_caller_set_by_api_gateway(stack, caplog):
+    import httpx
+    with caplog.at_level(logging.INFO, logger="agentcore_cn_memory.audit"):
+        httpx.get(stack["endpoint"] + "/memories/missing-0000000001/details",
+                  headers={"X-AgentCore-CN-Caller": "arn:aws-cn:sts::123456789012:assumed-role/AgentRuntimeRole/s"})
+    assert any("caller=arn:aws-cn:sts::123456789012:assumed-role/AgentRuntimeRole/s operation=get_memory" in r.getMessage()
+               and "status=404" in r.getMessage() for r in caplog.records)

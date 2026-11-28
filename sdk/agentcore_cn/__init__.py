@@ -4,7 +4,7 @@ from ._routing import (
     CONTROL_PLANE_OPERATIONS,
     DATA_PLANE_OPERATIONS,
     ENDPOINT_ENV,
-    IDENTITY_HEADER,
+    SIGNING_NAME,
     install,
     register,
 )
@@ -13,7 +13,7 @@ __all__ = [
     "CONTROL_PLANE_OPERATIONS",
     "DATA_PLANE_OPERATIONS",
     "ENDPOINT_ENV",
-    "IDENTITY_HEADER",
+    "SIGNING_NAME",
     "install",
     "register",
 ]

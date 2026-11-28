@@ -8,7 +8,7 @@ AgentCore in the China Regions offers Runtime, Gateway, Identity, Code Interpret
 
 ## Disclaimer
 
-This is sample code for demonstration and learning purposes. It is not intended for production use without review, testing and hardening by you. You are responsible for evaluating it against your own security, compliance, availability and cost requirements before using it with real data, and for the AWS resources it creates in your account (Aurora, ECS Fargate, ALB, NAT gateways and so on are billed while they exist). Security responsibilities are shared as described in the [AWS Shared Responsibility Model](https://aws.amazon.com/compliance/shared-responsibility-model/).
+This is sample code for demonstration and learning purposes. It is not intended for production use without review, testing and hardening by you. You are responsible for evaluating it against your own security, compliance, availability and cost requirements before using it with real data, and for the AWS resources it creates in your account (Aurora, ECS Fargate, API Gateway, NLB, VPC endpoints, NAT gateways and so on are billed while they exist). Security responsibilities are shared as described in the [AWS Shared Responsibility Model](https://aws.amazon.com/compliance/shared-responsibility-model/).
 
 ## Why this project
 
@@ -38,12 +38,12 @@ AgentCore in the China Regions offers Runtime, Gateway, Identity, Code Interpret
 
 - **Only Memory is taken over**: `agentcore-cn` hooks into the AWS SDK just before a request is sent and rewrites the endpoint of these 21 Memory operations only. Runtime, Gateway, Identity, Code Interpreter and Browser calls still go to the native China-Region endpoints.
 - **No SDK changes, no framework forks**: it takes effect only when the package is installed and the environment variable is set; without the variable it does nothing.
-- **IAM identity as before**: callers prove who they are with their existing IAM role and the service admits them by an allow list of role ARNs. No extra API keys, and no Memory IAM permissions to add.
+- **IAM identity as before**: Memory requests are SigV4-signed with the caller's own IAM credentials and checked by a private API Gateway (`AWS_IAM` authorization): the API resource policy only admits the listed role ARNs, and callers need `execute-api:Invoke` on the API. No extra API keys.
 - **Deployed separately**: the Memory service is its own set of CDK stacks and does not change any AgentCore resource in your account; deleting the stacks leaves the other components untouched.
 
 ### 3. Data stays inside your VPC
 
-- **No public entry point**: the service sits behind an internal ALB that only accepts traffic from the VPC; agent-to-Memory traffic never leaves the VPC.
+- **No public entry point**: the entry point is a private API Gateway reachable only through an `execute-api` interface VPC endpoint in the deployment VPC; the internal NLB behind it only accepts traffic from the API Gateway VPC link. Agent-to-Memory traffic never leaves the VPC.
 - **Data stays in your account**: short-term events and long-term records live in Aurora PostgreSQL in private subnets, encrypted at rest with automated backups; you decide how long data is kept and when it is deleted.
 - **Only model calls leave the VPC**: extraction and retrieval call a chat model and an embedding model at an endpoint you choose. With an in-country model service or a model hosted in your VPC, data never leaves China.
 
@@ -51,11 +51,11 @@ AgentCore in the China Regions offers Runtime, Gateway, Identity, Code Interpret
 
 | Part | Implementation |
 |---|---|
-| API service | Built in-house (FastAPI); implements the 21 APIs above; runs on ECS Fargate behind an internal ALB |
+| API service | Built in-house (FastAPI); implements the 21 APIs above; runs on ECS Fargate behind a private API Gateway (`AWS_IAM`) and an internal NLB |
 | Short-term memory | Events, sessions and extraction jobs in purpose-built tables in Aurora PostgreSQL |
 | Long-term memory | Built on **mem0**: semantic and userPreference use mem0 for extraction and de-duplication; summary, episodic and reflection use our own prompts and also write to mem0. All records live in mem0's pgvector collection in the same Aurora cluster and are retrieved by vector similarity |
 | Extraction scheduling | In-house worker that runs extraction asynchronously: bursts of events are merged into one extraction, failures are retried. Jobs are claimed with `SKIP LOCKED`, so replicas don't pick the same job concurrently; a job stuck `RUNNING` for more than 15 minutes is re-queued, so a very slow job can run again |
-| Client | `agentcore-cn` (Python), which only rewrites the Memory operations' endpoint |
+| Client | `agentcore-cn` (Python), which only rewrites the Memory operations' endpoint and signs them for `execute-api` |
 | Models | Chat and embedding through OpenAI-compatible endpoints of your choice |
 
 mem0 is pinned to `mem0ai==2.2.1` with telemetry disabled. See [design · dependencies and upgrades](docs/design.html#deps) for upgrading mem0, and [the design document](docs/design.html#overview) for the full design and a comparison with common approaches.
@@ -73,7 +73,7 @@ The service implements the Amazon Bedrock AgentCore Memory API at the wire level
 Known differences from the native service:
 
 - Tagging APIs (TagResource, UntagResource, ListTagsForResource) are not implemented; `tags` on CreateMemory are stored only.
-- IAM policies are not evaluated: callers are identified by their IAM role (presigned STS GetCallerIdentity) and admitted by an allow list of role ARNs; an admitted caller can access every memory. Cross-account access is not supported.
+- Authorization is per API, not per memory or actor: API Gateway admits the IAM roles listed in `memoryAllowedPrincipals` that also have `execute-api:Invoke`; `bedrock-agentcore:*` permissions do not apply, and an admitted caller can access every memory. Cross-account access has not been tested.
 - Long-term records are produced by the model and prompts you configure (OpenAI-compatible endpoint), so their wording and number differ from the native service. mem0 only adds records, so near-duplicates can appear; reflection insights arrive minutes after the other records.
 - `encryptionKeyArn` and `streamDeliveryResources` are stored but not used (Aurora uses an AWS managed key; no stream delivery).
 - DeleteMemory deletes events with the memory; long-term records are deleted best-effort.
@@ -120,7 +120,7 @@ cd infra && npm ci && npm test
 
 ## Security
 
-Deploy the internal ALB with TLS: pass `-c memoryCertificateArn=<ACM certificate> -c memoryDomainName=<name in the certificate>` and the stack creates an HTTPS (443) listener only, plus a private hosted zone for the name; `AGENTCORE_CN_MEMORY_ENDPOINT` is then `https://<name>`. In the China Regions the certificate is imported into ACM or issued by AWS Private CA; callers trust a private CA through `AWS_CA_BUNDLE`. See [docs/deploy.html](docs/deploy.html#tls). Plain HTTP inside the VPC (memory content and the presigned STS identity header unencrypted) is only possible with an explicit `-c allowPlainHttp=true`, for evaluation; without a certificate or that flag, synth fails. The caller allow list (`-c memoryAllowedPrincipals`) is required and fails closed: callers that are not listed get 403. Keep the allow list of caller role ARNs as small as possible, and do not log request headers.
+The Memory API is a private API Gateway REST API with `AWS_IAM` authorization on every method: API Gateway verifies the caller's SigV4 signature and evaluates IAM; the service itself has no authentication code. The resource policy allows `execute-api:Invoke` only through the `execute-api` interface endpoint the stack creates in your VPC (private DNS disabled, so other `execute-api` traffic in a shared VPC is unaffected) and only for the IAM role ARNs in `-c memoryAllowedPrincipals`. That parameter is required outside `testMode` (synth fails without it) and fails closed: unlisted callers get 403 from API Gateway. Callers also need `execute-api:Invoke` on `<MemoryApiArn>/prod/*/*` in their own role policy. Keep the list of caller role ARNs as small as possible. Callers reach API Gateway over HTTPS with the API Gateway certificate (no certificate to provide); API Gateway reaches the service over HTTP inside the VPC through a VPC link and an internal NLB that has no inbound rules. API Gateway access logging is not enabled (it needs the account-wide API Gateway CloudWatch role); the service writes one audit line per call with the caller ARN passed by API Gateway. See [docs/deploy.html](docs/deploy.html#allowlist).
 
 See [CONTRIBUTING](CONTRIBUTING.md#security-issue-notifications) for more information.
 

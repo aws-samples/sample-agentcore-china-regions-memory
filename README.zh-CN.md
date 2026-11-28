@@ -8,7 +8,7 @@
 
 ## 免责声明
 
-本仓库是用于演示和学习的示例代码，未经你自己的审查、测试和加固，不适合直接用于生产环境。在用于真实数据之前，请按你自己的安全、合规、可用性和成本要求进行评估；它在你账号中创建的 AWS 资源（Aurora、ECS Fargate、ALB、NAT 网关等）在存在期间会持续计费，由你负责管理。安全责任的划分见 [AWS 责任共担模型](https://aws.amazon.com/compliance/shared-responsibility-model/)。
+本仓库是用于演示和学习的示例代码，未经你自己的审查、测试和加固，不适合直接用于生产环境。在用于真实数据之前，请按你自己的安全、合规、可用性和成本要求进行评估；它在你账号中创建的 AWS 资源（Aurora、ECS Fargate、API Gateway、NLB、VPC 终端节点、NAT 网关等）在存在期间会持续计费，由你负责管理。安全责任的划分见 [AWS 责任共担模型](https://aws.amazon.com/compliance/shared-responsibility-model/)。
 
 ## 为什么用这个项目
 
@@ -38,12 +38,12 @@
 
 - **只接管 Memory**：`agentcore-cn` 挂在 AWS SDK 发请求之前，按操作名只改写这 21 个 Memory 操作的地址。Runtime、Gateway、Identity、Code Interpreter、Browser 的调用照常发往中国区原生端点。
 - **不改 SDK，不 fork 框架**：装上包并设了环境变量才生效；不设环境变量时什么都不做。
-- **身份沿用 IAM**：调用方用原有的 IAM 角色证明身份，服务端按角色 ARN 允许列表放行。不需要另发 API key，也不用给角色加任何 Memory 权限。
+- **身份沿用 IAM**：Memory 请求用调用方自己的 IAM 凭证做 SigV4 签名，由私有 API Gateway（`AWS_IAM` 授权）校验：资源策略只放行列出的角色 ARN，调用方角色需要对该 API 的 `execute-api:Invoke` 权限。不需要另发 API key。
 - **独立部署**：Memory 服务是单独的 CDK 栈，不改动账号里任何 AgentCore 资源；删掉这些栈，其他组件也不受影响。
 
 ### 3. 数据留在你的 VPC 内
 
-- **没有公网入口**：服务只挂在内网 ALB 后面，ALB 只放行 VPC 网段；agent 到 Memory 的流量全程在 VPC 内。
+- **没有公网入口**：入口是私有 API Gateway，只能经部署 VPC 内的 `execute-api` 接口终端节点访问；后面的内网 NLB 只接受 API Gateway VPC link 的流量。agent 到 Memory 的流量全程在 VPC 内。
 - **数据在你自己的账号里**：短期事件和长期记录都存放在私有子网的 Aurora PostgreSQL 中，存储加密、自动备份，保留多久、什么时候删由你决定。
 - **只有模型调用会出 VPC**：抽取和检索要调用 chat / embedding 模型，模型端点由你自选。用境内模型服务或 VPC 内自建模型时，数据全程不出境。
 
@@ -51,11 +51,11 @@
 
 | 部分 | 实现 |
 |---|---|
-| API 服务 | 自研（FastAPI），实现上面的 21 个 API，部署在 ECS Fargate 上，前面是内网 ALB |
+| API 服务 | 自研（FastAPI），实现上面的 21 个 API，部署在 ECS Fargate 上，前面是私有 API Gateway（`AWS_IAM`）和内网 NLB |
 | 短期记忆 | 事件、会话、抽取任务存在 Aurora PostgreSQL 的自建表里 |
 | 长期记忆 | 基于 **mem0**：semantic、userPreference 交给 mem0 抽取和去重合并；summary、episodic、reflection 用自写的 prompt 生成，结果也写入 mem0。记录统一存放在 mem0 的 pgvector 集合（同一个 Aurora）里，检索用向量相似度 |
 | 抽取调度 | 自研 worker，异步执行抽取：短时间内的连续事件合并成一次抽取，失败自动重试。任务用 `SKIP LOCKED` 认领，多个副本不会同时领到同一个任务；处于 `RUNNING` 超过 15 分钟的任务会被重新排队，所以特别慢的任务可能再执行一次 |
-| 客户端 | `agentcore-cn`（Python），只改写 Memory 操作的地址 |
+| 客户端 | `agentcore-cn`（Python），只改写 Memory 操作的地址，并改为按 `execute-api` 签名 |
 | 模型 | chat 和 embedding 都通过 OpenAI 兼容端点调用，端点由你自选 |
 
 mem0 的版本锁定为 `mem0ai==2.2.1`，遥测已关闭。升级 mem0 的步骤见 [设计说明 · 依赖与升级](docs/design.html#deps)；详细的设计和与常见方案的对比见 [设计说明](docs/design.html#overview)。
@@ -73,7 +73,7 @@ mem0 的版本锁定为 `mem0ai==2.2.1`，遥测已关闭。升级 mem0 的步�
 与原生服务的已知差异：
 
 - 不提供 tag API（TagResource、UntagResource、ListTagsForResource）；CreateMemory 的 `tags` 只保存。
-- 不评估 IAM 策略：用调用方的 IAM 角色（预签名 STS GetCallerIdentity）识别身份，按角色 ARN 允许列表放行；被放行的调用方可以访问所有 memory。不支持跨账号访问。
+- 授权粒度是整个 API，不区分 memory / actor：API Gateway 放行 `memoryAllowedPrincipals` 中列出、且有 `execute-api:Invoke` 权限的 IAM 角色；`bedrock-agentcore:*` 权限不生效，被放行的调用方可以访问所有 memory。跨账号访问未测试。
 - 长期记录由你配置的模型和 prompt 生成（OpenAI 兼容端点），措辞和条数与原生不同；mem0 只做新增，可能出现近似重复；reflection 洞察比其他记录晚几分钟出现。
 - `encryptionKeyArn`、`streamDeliveryResources` 只保存、不生效（Aurora 使用 AWS 托管密钥；不做流式投递）。
 - DeleteMemory 会随 memory 删除事件；长期记录尽力删除。
@@ -120,7 +120,7 @@ cd infra && npm ci && npm test
 
 ## 安全
 
-内网 ALB 请按 TLS 部署：传 `-c memoryCertificateArn=<ACM 证书> -c memoryDomainName=<证书中的域名>`，栈只建 HTTPS 443 监听，并为该域名建私有托管区，`AGENTCORE_CN_MEMORY_ENDPOINT` 填 `https://<域名>`。中国区证书需导入 ACM 或由 AWS Private CA 签发，私有 CA 由调用方通过 `AWS_CA_BUNDLE` 信任，见 [docs/deploy.html](docs/deploy.html#tls)。只有显式传 `-c allowPlainHttp=true` 时 ALB 才会在 **VPC 内使用明文 HTTP**（Memory 内容和预签名 STS 身份头不加密），只用于验证；既没有证书也没有这个参数时 synth 直接报错。调用方允许列表（`-c memoryAllowedPrincipals`）是必填项，默认拒绝，不在列表里的调用方得到 403。调用方角色 ARN 的允许列表尽量小，不要把请求头写进日志。
+Memory API 是私有 API Gateway REST API，所有方法都用 `AWS_IAM` 授权：API Gateway 验证调用方的 SigV4 签名并评估 IAM，服务本身没有认证代码。资源策略只允许经本栈在你的 VPC 中创建的 `execute-api` 接口终端节点（私有 DNS 关闭，共享 VPC 里其他 `execute-api` 流量不受影响）、且属于 `-c memoryAllowedPrincipals` 中 IAM 角色 ARN 的调用。这个参数在非 `testMode` 下必填（不传时 synth 报错），默认拒绝：不在列表里的调用方由 API Gateway 返回 403。调用方自己的角色策略还要允许对 `<MemoryApiArn>/prod/*/*` 的 `execute-api:Invoke`。调用方角色 ARN 的列表尽量小。调用方到 API Gateway 是 HTTPS（API Gateway 的证书，不需要自备证书）；API Gateway 经 VPC link 和没有入站规则的内网 NLB 以 VPC 内 HTTP 访问服务。API Gateway 访问日志未开启（需要账号级的 API Gateway CloudWatch 角色）；服务对每次调用记一行审计日志，含 API Gateway 传来的调用方 ARN。见 [docs/deploy.html](docs/deploy.html#allowlist)。
 
 安全问题的报告方式详见 [CONTRIBUTING](CONTRIBUTING.md#security-issue-notifications)。
 
