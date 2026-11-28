@@ -36,14 +36,32 @@ export class MemoryStack extends Stack {
       cpuArchitecture: ecs.CpuArchitecture.of(cfg.cpuArchitecture),
       operatingSystemFamily: ecs.OperatingSystemFamily.LINUX,
     };
+    // Caller allow list (fail closed). Outside testMode it must be given explicitly, e.g. the Runtime execution role;
+    // testMode alone falls back to every assumed role in this account. The optional acceptance host is added below.
+    const allowedPrincipals = (cfg.memoryAllowedPrincipals ?? '').split(',').map((p) => p.trim()).filter(Boolean);
+    if (allowedPrincipals.length === 0) {
+      if (!cfg.testMode) {
+        throw new Error('set -c memoryAllowedPrincipals=arn:aws-cn:sts::<account>:assumed-role/<RuntimeRole>/* '
+          + '(comma-separated; the service denies every caller that is not listed)');
+      }
+      allowedPrincipals.push(`arn:${this.partition}:sts::${this.account}:assumed-role/*`);
+    }
+    const acceptanceRole = cfg.memoryAcceptanceHost ? new iam.Role(this, 'AcceptanceHostRole', {
+      assumedBy: new iam.ServicePrincipal('ec2.amazonaws.com'),
+      managedPolicies: [iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonSSMManagedInstanceCore')],
+    }) : undefined;
+    if (acceptanceRole) allowedPrincipals.push(`arn:${this.partition}:sts::${this.account}:assumed-role/${acceptanceRole.roleName}/*`);
     const environment = {
       ...modelEnv(cfg),
       MEMORY_ACCOUNT_ID: this.account,
       PORT: '8080',
-      MEMORY_ALLOWED_PRINCIPALS: cfg.memoryAllowedPrincipals ?? `arn:${this.partition}:sts::${this.account}:assumed-role/*`,
+      MEMORY_ALLOWED_PRINCIPALS: allowedPrincipals.join(','),
       PGHOST: db.clusterEndpoint.hostname,
       PGPORT: String(db.clusterEndpoint.port),
       PGDATABASE: 'agentcore',
+      // TLS to Aurora with certificate and host name verification (RDS China-region root CAs baked into the image).
+      PGSSLMODE: 'verify-full',
+      PGSSLROOTCERT: '/app/certs/rds-cn-global-bundle.pem',
       ...(cfg.memoryCollection ? { MEM0_COLLECTION: cfg.memoryCollection } : {}),
     };
     const secrets = {
@@ -111,6 +129,10 @@ export class MemoryStack extends Stack {
     if (https !== Boolean(cfg.memoryDomainName)) {
       throw new Error('memoryCertificateArn and memoryDomainName must be set together (HTTPS listener)');
     }
+    if (!https && !cfg.allowPlainHttp && !cfg.testMode) {
+      throw new Error('set -c memoryCertificateArn=... -c memoryDomainName=... for HTTPS, or -c allowPlainHttp=true '
+        + 'to accept plain HTTP inside the VPC (evaluation only)');
+    }
     albSg.addIngressRule(ec2.Peer.ipv4(foundation.vpc.vpcCidrBlock), ec2.Port.tcp(https ? 443 : 80), 'in-VPC callers');
     const alb = new elbv2.ApplicationLoadBalancer(this, 'Alb', {
       vpc: foundation.vpc,
@@ -154,7 +176,7 @@ export class MemoryStack extends Stack {
       // (docs/deploy.html).
       listener = alb.addListener('Http', { port: 80, open: false });
       Annotations.of(listener).addWarningV2('agentcore-cn:alb-http',
-        'Memory ALB listens on plain HTTP inside the VPC (non-production only). For production pass -c memoryCertificateArn=... -c memoryDomainName=... (HTTPS).');
+        'Memory ALB listens on plain HTTP inside the VPC (evaluation only, allowPlainHttp or testMode). Pass -c memoryCertificateArn=... -c memoryDomainName=... for HTTPS.');
     }
     listener.addTargets('Api', {
       port: 8080,
@@ -173,17 +195,13 @@ export class MemoryStack extends Stack {
 
     if (cfg.memoryAcceptanceHost) {
       // Acceptance host: the ALB is internal, so the acceptance scripts must run inside the VPC. Reached only through
-      // SSM Session Manager (no inbound rules, no key pair); its role is an assumed-role in this account, which the
-      // service's default MEMORY_ALLOWED_PRINCIPALS accepts. Remove with -c memoryAcceptanceHost=false.
+      // SSM Session Manager (no inbound rules, no key pair); its role is added to MEMORY_ALLOWED_PRINCIPALS above. Remove with -c memoryAcceptanceHost=false.
       const hostSg = new ec2.SecurityGroup(this, 'AcceptanceHostSg', {
         vpc: foundation.vpc,
         allowAllOutbound: true,
         description: 'memory acceptance host: no inbound',
       });
-      const role = new iam.Role(this, 'AcceptanceHostRole', {
-        assumedBy: new iam.ServicePrincipal('ec2.amazonaws.com'),
-        managedPolicies: [iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonSSMManagedInstanceCore')],
-      });
+      const role = acceptanceRole!;
       NagSuppressions.addResourceSuppressions(role, [
         { id: 'AwsSolutions-IAM4', reason: 'AmazonSSMManagedInstanceCore is the AWS-maintained minimum for Session Manager access.' },
       ]);

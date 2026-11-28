@@ -47,11 +47,11 @@ class Settings:
     llm_provider: str = field(default_factory=lambda: _env("LLM_PROVIDER", "openai"))
     llm_base_url: str | None = field(default_factory=lambda: _env("LLM_BASE_URL"))
     llm_api_key: str | None = field(default_factory=lambda: _env("LLM_API_KEY"))
-    llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", "deepseek-chat"))
+    llm_model: str | None = field(default_factory=lambda: _env("LLM_MODEL"))
     embedding_provider: str = field(default_factory=lambda: _env("EMBEDDING_PROVIDER", _env("LLM_PROVIDER", "openai")))
     embedding_base_url: str | None = field(default_factory=lambda: _env("EMBEDDING_BASE_URL", _env("LLM_BASE_URL")))
     embedding_api_key: str | None = field(default_factory=lambda: _env("EMBEDDING_API_KEY", _env("LLM_API_KEY")))
-    embedding_model: str = field(default_factory=lambda: _env("EMBEDDING_MODEL", "BAAI/bge-m3"))
+    embedding_model: str | None = field(default_factory=lambda: _env("EMBEDDING_MODEL"))
     embedding_dims: int = field(default_factory=lambda: int(_env("EMBEDDING_DIMS", "1024")))
     # Sent to the LLM only when set: newer models (e.g. Claude Sonnet 5.x) reject `temperature`.
     llm_temperature: float | None = field(default_factory=lambda: float(v) if (v := _env("LLM_TEMPERATURE")) else None)
@@ -63,6 +63,12 @@ class Settings:
             if getattr(self, name) != "openai":
                 raise ValueError(f"{name.upper()}={getattr(self, name)!r} is not supported; use 'openai' "
                                  "(any OpenAI-compatible endpoint reachable from the VPC)")
+
+    def missing_model_settings(self) -> list[str]:
+        """Model settings the api / worker need. No vendor is assumed: endpoint and model names are always explicit."""
+        required = {"LLM_BASE_URL": self.llm_base_url, "LLM_MODEL": self.llm_model,
+                    "EMBEDDING_BASE_URL (or LLM_BASE_URL)": self.embedding_base_url, "EMBEDDING_MODEL": self.embedding_model}
+        return [name for name, value in required.items() if not value]
 
     mem0_collection: str = field(default_factory=lambda: _env("MEM0_COLLECTION", "agentcore_memory_records"))
     list_scan_limit: int = field(default_factory=lambda: int(_env("MEMORY_LIST_SCAN_LIMIT", "10000")))

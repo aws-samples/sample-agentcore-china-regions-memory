@@ -8,7 +8,7 @@
 
 ## 免责声明
 
-本仓库是用于演示和学习的示例代码，未经你自己的审查、测试和加固，不适合直接用于生产环境。在用于真实数据之前，请按你自己的安全、合规、可用性和成本要求进行评估；它在你账号中创建的 AWS 资源（Aurora、ECS Fargate、ALB、NAT 网关等）在存在期间会持续计费，由你负责管理。
+本仓库是用于演示和学习的示例代码，未经你自己的审查、测试和加固，不适合直接用于生产环境。在用于真实数据之前，请按你自己的安全、合规、可用性和成本要求进行评估；它在你账号中创建的 AWS 资源（Aurora、ECS Fargate、ALB、NAT 网关等）在存在期间会持续计费，由你负责管理。安全责任的划分见 [AWS 责任共担模型](https://aws.amazon.com/compliance/shared-responsibility-model/)。
 
 ## 为什么用这个项目
 
@@ -120,7 +120,7 @@ cd infra && npm ci && npm test
 
 ## 安全
 
-内网 ALB 请按 TLS 部署：传 `-c memoryCertificateArn=<ACM 证书> -c memoryDomainName=<证书中的域名>`，栈只建 HTTPS 443 监听，并为该域名建私有托管区，`AGENTCORE_CN_MEMORY_ENDPOINT` 填 `https://<域名>`。中国区证书需导入 ACM 或由 AWS Private CA 签发，私有 CA 由调用方通过 `AWS_CA_BUNDLE` 信任，见 [docs/deploy.html](docs/deploy.html#tls)。不传这两个参数时 ALB 在 **VPC 内使用明文 HTTP**（Memory 内容和预签名 STS 身份头不加密），synth 会给出警告，只用于验证。调用方角色 ARN 的允许列表尽量小，不要把请求头写进日志。
+内网 ALB 请按 TLS 部署：传 `-c memoryCertificateArn=<ACM 证书> -c memoryDomainName=<证书中的域名>`，栈只建 HTTPS 443 监听，并为该域名建私有托管区，`AGENTCORE_CN_MEMORY_ENDPOINT` 填 `https://<域名>`。中国区证书需导入 ACM 或由 AWS Private CA 签发，私有 CA 由调用方通过 `AWS_CA_BUNDLE` 信任，见 [docs/deploy.html](docs/deploy.html#tls)。只有显式传 `-c allowPlainHttp=true` 时 ALB 才会在 **VPC 内使用明文 HTTP**（Memory 内容和预签名 STS 身份头不加密），只用于验证；既没有证书也没有这个参数时 synth 直接报错。调用方允许列表（`-c memoryAllowedPrincipals`）是必填项，默认拒绝，不在列表里的调用方得到 403。调用方角色 ARN 的允许列表尽量小，不要把请求头写进日志。
 
 安全问题的报告方式详见 [CONTRIBUTING](CONTRIBUTING.md#security-issue-notifications)。
 

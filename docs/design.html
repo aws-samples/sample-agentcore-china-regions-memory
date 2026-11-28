@@ -251,6 +251,9 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <a class="sub" href="#尚未覆盖">11.8 尚未覆盖</a>
 </nav>
 <main>
+<div class="callout warn"><b>免责声明</b>
+<p>本文档和配套代码是用于演示和学习的示例，不是生产就绪的方案。未经你自己的审查、测试和加固，不要直接用于生产环境或真实数据。文中提到的“生产环境”相关做法是加固建议，是否适用、是否足够需要你按自己的安全、合规、可用性和成本要求评估。示例在你账号中创建的 AWS 资源（Aurora、ECS Fargate、ALB、NAT 网关等）在存在期间持续计费，由你负责管理。安全责任的划分见 <a href="https://aws.amazon.com/compliance/shared-responsibility-model/">AWS 责任共担模型</a>。</p>
+</div>
 <p>本文写给要评审或扩展代码的架构师、工程师。怎么部署、怎么验收见 <a href="deploy.html">部署手册</a>；怎么在 Strands / boto3 里接入、API 清单和示例 agent 见 <a href="guidance.html">开发指南</a>。</p>
 <h2 id="overview"><span class="num">1</span>概述</h2>
 <h3 id="缺什么">缺什么</h3>
@@ -524,7 +527,7 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <tr>
 <td>Aurora PostgreSQL 17.7</td>
 <td>同上</td>
-<td>Serverless v2 0.5–8 ACU；writer + reader（testMode 下没有 reader）；存储加密；启用 IAM 数据库认证（服务本身用生成的 secret 登录）；备份 7 天；删除保护（testMode 关闭）；删栈时保留快照</td>
+<td>Serverless v2 0.5–8 ACU；writer + reader（testMode 下没有 reader）；存储加密；启用 IAM 数据库认证（服务本身用生成的 secret 登录）；服务连接用 TLS 并校验证书和主机名（<code>PGSSLMODE=verify-full</code>，镜像内置中国区 RDS 根证书 <code>components/memory/certs/</code>）；备份 7 天；删除保护（testMode 关闭）；删栈时保留快照</td>
 <td>事件、任务队列、mem0 向量表</td>
 </tr>
 <tr>
@@ -542,7 +545,7 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <tr>
 <td>内网 ALB</td>
 <td>同上</td>
-<td><code>internetFacing: false</code>；传 <code>memoryCertificateArn</code> + <code>memoryDomainName</code> 时监听 HTTPS 443（TLS 1.2+）并建私有托管区，不传时监听 HTTP 80（仅验证，见<a href="#security">已知风险</a>）；<code>/ping</code> 每 15 秒做一次健康检查，安全组只放行 VPC CIDR，访问日志写入 S3</td>
+<td><code>internetFacing: false</code>；传 <code>memoryCertificateArn</code> + <code>memoryDomainName</code> 时监听 HTTPS 443（TLS 1.2+）并建私有托管区，不传时必须显式 <code>-c allowPlainHttp=true</code> 才监听 HTTP 80（仅验证，见<a href="#security">已知风险</a>），否则 synth 报错；<code>/ping</code> 每 15 秒做一次健康检查，安全组只放行 VPC CIDR，访问日志写入 S3</td>
 <td>输出 <code>MemoryEndpoint = https://&lt;memory-domain&gt;</code>（HTTP 时为 <code>http://&lt;ALB DNS&gt;</code>）</td>
 </tr>
 <tr>
@@ -722,13 +725,13 @@ def _allowed(self, arn):
 <ul>
 <li>先校验 URL（必须是 https、主机必须是 STS、Action 必须是 GetCallerIdentity），防止服务被诱导去访问任意 URL（SSRF）。</li>
 <li><code>authenticate()</code> 用请求头的 SHA-256 作缓存键，<strong>只缓存放行的结果</strong>，有效期 300 秒；被拒的请求每次都会重新调 STS。</li>
-<li>允许列表为空时，默认只允许同账号：<code>arn:*:*::&lt;MEMORY_ACCOUNT_ID&gt;:*</code>。CDK 默认注入 <code>arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/*</code>（<code>memory-stack.ts</code>）。<code>MEMORY_ACCOUNT_ID</code> 没设时默认值是 <code>000000000000</code>，结果是全部拒绝（失败即拒绝）。</li>
+<li><strong>默认拒绝</strong>：允许列表为空时拒绝所有调用方（服务启动时打印 warning）。CDK 在非 <code>testMode</code> 下要求必须传 <code>memoryAllowedPrincipals</code>，否则 synth 报错；开启验收主机时自动追加它的角色；只有 <code>testMode</code> 且未传时才注入 <code>arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/*</code>（<code>memory-stack.ts</code>）。</li>
 <li><code>app.py:create_app.authenticate</code> 中间件对除 <code>/ping</code> 外的所有路径执行认证，失败时返回 <code>AccessDeniedException</code>（403）。<code>MEMORY_AUTH_DISABLED=true</code> 时直接返回 <code>anonymous</code>，只能用于本地 docker compose。</li>
 </ul>
 <p><strong>能做到</strong>：不新增 IAM 权限（<code>sts:GetCallerIdentity</code> 不需要授权），Runtime 执行角色不用改；支持任意 IAM 身份类型（assumed-role、IAM 用户）；可以用通配把访问收紧到具体的 Runtime 执行角色。</p>
 <p><strong>做不到与风险</strong></p>
 <ul>
-<li><strong>不评估 IAM 策略</strong>：放行之后，调用方可以访问这个服务里的<strong>所有</strong> memory、所有 actor。<code>request.state.caller</code> 被写入后，业务代码没有再使用它，也没有按调用方记审计日志。</li>
+<li><strong>不评估 IAM 策略</strong>：放行之后，调用方可以访问这个服务里的<strong>所有</strong> memory、所有 actor。<code>request.state.caller</code> 只用于审计日志（见 <a href="deploy.html#ops">日志</a>），业务代码不按调用方区分权限。</li>
 <li>api 任务必须能出站访问 <code>sts.&lt;region&gt;.amazonaws.com.cn</code>（NAT 或 STS VPC endpoint）。STS 不可用时所有请求都会被拒（缓存命中的除外）。</li>
 <li>正则也接受 global 分区的 STS（<code>sts.amazonaws.com</code>、<code>sts.&lt;region&gt;.amazonaws.com</code>）。如果允许列表配成 <code>arn:*:*::...</code> 这种跨分区通配，global 账号的身份理论上也能通过，所以允许列表里的分区要写死为 <code>aws-cn</code>。</li>
 <li>重放窗口、受众绑定等问题见 <a href="#security">安全</a>。</li>
@@ -920,7 +923,7 @@ def _allowed(self, arn):
 </tr>
 <tr>
 <td>RetrieveMemoryRecords</td>
-<td>不分页，一次返回 <code>topK</code> 条（缺省 10）</td>
+<td>不分页，一次返回 <code>topK</code> 条（缺省 10，范围 1–100，超出返回 ValidationException）</td>
 <td>—</td>
 </tr>
 </tbody>
@@ -1328,7 +1331,7 @@ RETURNING *
 </tr>
 <tr>
 <td>跨账号访问</td>
-<td>不支持（默认允许列表只放行同账号）</td>
+<td>未测试（允许列表可以写其他账号的角色 ARN，但示例只验证了同账号）</td>
 </tr>
 <tr>
 <td>可观测</td>
@@ -1527,7 +1530,7 @@ RETURNING *
 </tr>
 <tr>
 <td><code>MEMORY_ALLOWED_PRINCIPALS</code></td>
-<td>同账号全部</td>
+<td>空 = 全部拒绝</td>
 <td>逗号分隔的 fnmatch 通配，如 <code>arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/&lt;RuntimeRole&gt;/*</code></td>
 </tr>
 <tr>
@@ -1542,7 +1545,7 @@ RETURNING *
 </tr>
 <tr>
 <td><code>LLM_BASE_URL</code> / <code>LLM_API_KEY</code> / <code>LLM_MODEL</code></td>
-<td>— / — / <code>deepseek-chat</code></td>
+<td>必填 / — / 必填（任意 OpenAI 兼容服务，不设置时拒绝启动）</td>
 <td>抽取、摘要、episode、reflection 使用的模型</td>
 </tr>
 <tr>
@@ -1562,7 +1565,7 @@ RETURNING *
 </tr>
 <tr>
 <td><code>EMBEDDING_MODEL</code> / <code>EMBEDDING_DIMS</code></td>
-<td><code>BAAI/bge-m3</code> / <code>1024</code></td>
+<td>必填 / <code>1024</code></td>
 <td>维度首次启动后不能修改</td>
 </tr>
 <tr>
@@ -1682,7 +1685,7 @@ RETURNING *
 </tr>
 <tr>
 <td><code>pipIndexUrl</code></td>
-<td><code>https://mirrors.aliyun.com/pypi/simple/</code>（<code>infra/cdk.json</code>）</td>
+<td><code>https://mirrors.aliyun.com/pypi/simple/</code>（<code>infra/cdk.json</code>，第三方镜像，可替换；依赖按 sha256 校验）</td>
 <td>镜像构建时的 <code>PIP_INDEX_URL</code>：build 栈的 CodeBuild 构建（<code>scripts/build-images.sh</code>）和本地构建都使用</td>
 </tr>
 <tr>
@@ -1702,8 +1705,13 @@ RETURNING *
 </tr>
 <tr>
 <td><code>memoryAllowedPrincipals</code></td>
-<td><code>arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/*</code></td>
-<td>映射到 <code>MEMORY_ALLOWED_PRINCIPALS</code></td>
+<td>必填（<code>testMode</code> 下默认 <code>arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/*</code>）</td>
+<td>映射到 <code>MEMORY_ALLOWED_PRINCIPALS</code>，并自动追加验收主机角色；默认拒绝</td>
+</tr>
+<tr>
+<td><code>allowPlainHttp</code></td>
+<td><code>false</code></td>
+<td>没有证书参数时必须设为 <code>true</code> 才允许 HTTP 80（仅验证）；<code>testMode</code> 不要求</td>
 </tr>
 <tr>
 <td><code>memoryCertificateArn</code> / <code>memoryDomainName</code></td>
@@ -1731,8 +1739,8 @@ RETURNING *
 <h2 id="security"><span class="num">9</span>安全</h2>
 <h3 id="认证模型">认证模型</h3>
 <p>身份 = STS 对预签名 <code>GetCallerIdentity</code> 返回的 ARN；授权 = 用 fnmatch 把这个 ARN 与 <code>MEMORY_ALLOWED_PRINCIPALS</code> 匹配。只有 <code>/ping</code> 不认证。缺少请求头、请求头格式错误、URL 不是 STS、STS 拒绝签名、ARN 不在允许列表中，<strong>一律返回 AccessDeniedException</strong>（失败即拒绝）。</p>
-<div class="callout warn"><b>生产环境请收紧允许列表</b>
-<p>CDK 的默认值 <code>arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/*</code> 放行本账号<strong>任意</strong> assumed-role，包括 CodeBuild、验收主机等角色。生产环境应设为具体的 Runtime 执行角色：<code>-c memoryAllowedPrincipals=arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/&lt;RuntimeRole&gt;/*</code>，并且分区要写死为 <code>aws-cn</code>（<code>auth.py</code> 的主机正则也接受 global STS）。</p>
+<div class="callout warn"><b>允许列表只放必要的角色</b>
+<p>允许列表默认拒绝、必须显式配置。加固建议：只列 Runtime 执行角色和必要的运维角色，不要用 <code>assumed-role/*</code> 这类宽通配；分区写死为 <code>aws-cn</code>（<code>auth.py</code> 的主机正则也接受 global STS）。</p>
 </div>
 <h3 id="基础设施检查cdk_nag">基础设施检查（cdk_nag）</h3>
 <p><code>infra/bin/app.ts</code> 在每次 synth 时运行 <a href="https://github.com/cdklabs/cdk-nag">cdk_nag</a> 的 AWS Solutions 规则，未处理的 error 会让 synth 失败；<code>infra/test/app.test.ts</code> 对 HTTP 和 HTTPS 两种配置检查，error 和 warning 都必须为 0。已修复的项：VPC flow log、ALB 访问日志、源码桶的访问日志、CodeBuild 使用客户托管 KMS 密钥、Aurora 启用 IAM 数据库认证。以下几项在代码里逐条压制并写明原因：</p>
@@ -1793,9 +1801,9 @@ RETURNING *
 </thead>
 <tbody>
 <tr>
-<td>不配证书时 ALB 是明文 HTTP</td>
-<td>不传 <code>memoryCertificateArn</code> / <code>memoryDomainName</code> 时，内网 ALB 监听 HTTP 80（synth 时有警告）。VPC 内能抓包的人可以看到 Memory 内容和身份头</td>
-<td>只用于验证。生产部署带证书参数，ALB 只监听 HTTPS 443，见 <a href="deploy.html#tls">部署手册 · 传输加密</a>。TLS 在 ALB 终止，ALB 到任务是任务安全组内的 HTTP 8080</td>
+<td>显式选择 HTTP 时是明文</td>
+<td>只有传 <code>-c allowPlainHttp=true</code>（或 <code>testMode</code>）才会以 HTTP 80 部署，synth 时有警告；两者都没有且未配证书时 synth 报错。HTTP 下 VPC 内能抓包的人可以看到 Memory 内容和身份头</td>
+<td>只用于验证。按 HTTPS 部署（证书参数），见 <a href="deploy.html#tls">部署手册 · 传输加密</a>。TLS 在 ALB 终止，ALB 到任务是任务安全组内的 HTTP 8080</td>
 </tr>
 <tr>
 <td>预签名 URL 可重放</td>
@@ -1813,9 +1821,9 @@ RETURNING *
 <td>每个信任域部署一套服务；允许列表只放行 Runtime 角色；控制面操作交给运维在 VPC 内执行</td>
 </tr>
 <tr>
-<td>没有按调用方的审计</td>
-<td>服务不记录调用方 ARN</td>
-<td>需要审计时，在 <code>app.py</code> 中间件里把 <code>request.state.caller</code> 写入日志</td>
+<td>审计日志只到 memory 粒度</td>
+<td>每次调用记一行 <code>audit caller=&lt;ARN&gt; operation=&lt;操作&gt; memory=&lt;memory id&gt; status=&lt;HTTP 状态&gt;</code>，不记请求头和内容；不记 actor / session</td>
+<td>需要更细的审计时在 <code>app.py</code> 的 <code>_audit</code> 里加字段，注意不要写入请求体</td>
 </tr>
 <tr>
 <td>SSRF 面</td>

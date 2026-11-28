@@ -194,7 +194,7 @@ def test_update_memory_strategies(agentcore_env, memory):
         memoryId=memory["id"],
         memoryStrategies={
             "addMemoryStrategies": [{"customMemoryStrategy": {"name": "custom", "configuration": {"semanticOverride": {
-                "extraction": {"appendToPrompt": "Only keep product names", "modelId": "deepseek-chat"}}}}}],
+                "extraction": {"appendToPrompt": "Only keep product names", "modelId": "chat-model"}}}}}],
             "deleteMemoryStrategies": [{"memoryStrategyId": summary_id}],
         },
     )["memory"]

@@ -222,6 +222,9 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <a class="sub" href="#compare">4.1 记录形态</a>
 </nav>
 <main>
+<div class="callout warn"><b>免责声明</b>
+<p>本文档和配套代码是用于演示和学习的示例，不是生产就绪的方案。未经你自己的审查、测试和加固，不要直接用于生产环境或真实数据。文中提到的“生产环境”相关做法是加固建议，是否适用、是否足够需要你按自己的安全、合规、可用性和成本要求评估。示例在你账号中创建的 AWS 资源（Aurora、ECS Fargate、ALB、NAT 网关等）在存在期间持续计费，由你负责管理。安全责任的划分见 <a href="https://aws.amazon.com/compliance/shared-responsibility-model/">AWS 责任共担模型</a>。</p>
+</div>
 <p>本文讲 agent 侧怎么用自建 Memory。服务本身怎么部署见 <a href="deploy.html">部署手册</a>，设计取舍和实现细节见 <a href="design.html">设计说明</a>。</p>
 <p>命令中的 <code>&lt;占位符&gt;</code> 要替换为自己的值：<code>&lt;account-id&gt;</code> 是中国区账号，<code>&lt;cn-profile&gt;</code> 是本机使用的中国区 profile，<code>&lt;MemoryEndpoint&gt;</code> 是 memory 栈输出的 Memory 服务地址（HTTPS 部署时为 <code>https://&lt;memory-domain&gt;</code>，HTTP 验证部署时为 <code>http://internal-…</code>），<code>&lt;AcceptanceHostId&gt;</code> 是验收主机实例 ID，<code>&lt;模型端点&gt;</code> 是 OpenAI 兼容端点的 <code>base_url</code>，<code>&lt;chat-model&gt;</code> / <code>&lt;embedding-model&gt;</code> 是模型名，<code>&lt;secret-name&gt;</code> 是模型凭证 secret 名（默认 <code>agentcore-cn/model</code>），<code>&lt;tag&gt;</code> 是镜像 tag，<code>&lt;memory-id&gt;</code> 是 S2 创建的 memory id。示例区域是 cn-northwest-1（宁夏），cn-north-1（北京）同理。</p>
 <h2 id="overview"><span class="num">1</span>概述</h2>
@@ -294,7 +297,7 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 </tr>
 <tr>
 <td>Memory API</td>
-<td>实现 21 个操作；用身份头调 STS 得到调用方 IAM ARN，再与允许列表（默认本账号任意 <code>assumed-role/*</code>）比对</td>
+<td>实现 21 个操作；用身份头调 STS 得到调用方 IAM ARN，再与允许列表比对（必须显式配置，默认拒绝）</td>
 </tr>
 <tr>
 <td>抽取 worker</td>

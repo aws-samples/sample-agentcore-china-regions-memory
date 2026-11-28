@@ -82,6 +82,10 @@ def stack(postgres_url):
             "AWS_REGION": "cn-north-1",
             "MEMORY_ACCOUNT_ID": "123456789012",
             "EMBEDDING_DIMS": str(DIMS),
+            "LLM_BASE_URL": "http://127.0.0.1:9/v1",  # never called: tests use a fake LLM and embedder
+            "LLM_MODEL": "test-chat",
+            "MEMORY_ALLOWED_PRINCIPALS": "arn:aws-cn:sts::123456789012:assumed-role/AgentRuntimeRole/*",
+            "EMBEDDING_MODEL": "test-embedding",
             "EXTRACTION_DELAY_SECONDS": "0",
             "MEM0_HISTORY_DB": os.path.join(tempfile.mkdtemp(), "history.db"),
         }

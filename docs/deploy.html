@@ -218,6 +218,9 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <a class="chap" href="#cost"><i>13</i>成本构成</a>
 </nav>
 <main>
+<div class="callout warn"><b>免责声明</b>
+<p>本文档和配套代码是用于演示和学习的示例，不是生产就绪的方案。未经你自己的审查、测试和加固，不要直接用于生产环境或真实数据。文中提到的“生产环境”相关做法是加固建议，是否适用、是否足够需要你按自己的安全、合规、可用性和成本要求评估。示例在你账号中创建的 AWS 资源（Aurora、ECS Fargate、ALB、NAT 网关等）在存在期间持续计费，由你负责管理。安全责任的划分见 <a href="https://aws.amazon.com/compliance/shared-responsibility-model/">AWS 责任共担模型</a>。</p>
+</div>
 <p>第一次部署只看 <a href="#quick">快速部署</a> 一节即可，后面各节是参数、验证、排障等参考。架构和限制见 <a href="design.html">设计说明</a>，agent 怎么接入见 <a href="guidance.html">开发指南</a>。</p>
 <p>命令中的 <code>&lt;占位符&gt;</code> 要替换为自己的值：<code>&lt;cn-profile&gt;</code> 是有部署权限的中国区 profile，<code>&lt;account-id&gt;</code> 是中国区账号，<code>&lt;MemoryEndpoint&gt;</code>、<code>&lt;AcceptanceHostId&gt;</code> 是部署输出。示例区域用 cn-northwest-1（宁夏），cn-north-1（北京）同理。</p>
 <p>部署完成后账号里的资源如下（三个 CDK 栈，外加你自己的 agent Runtime）：</p>
@@ -327,7 +330,8 @@ CTX=(
   -c imageTag=v1
   -c llmProvider=openai -c llmBaseUrl=&lt;模型端点&gt; -c llmModel=&lt;chat-model&gt;
   -c embeddingProvider=openai -c embeddingModel=&lt;embedding-model&gt; -c embeddingDims=&lt;dims&gt;
-  -c memoryCertificateArn=&lt;certificate-arn&gt; -c memoryDomainName=&lt;memory-domain&gt;   # 第 4 步；不传则为 HTTP（仅验证）
+  -c memoryAllowedPrincipals=arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/memory-cs-agent-runtime/*   # 必填，见调用方允许列表
+  -c memoryCertificateArn=&lt;certificate-arn&gt; -c memoryDomainName=&lt;memory-domain&gt;   # 第 4 步；只验证时改为 -c allowPlainHttp=true
   -c memoryAcceptanceHost=true
 )
 AWS_REGION=cn-northwest-1 npx cdk deploy agentcore-cn-foundation agentcore-cn-memory \
@@ -341,7 +345,7 @@ AWS_REGION=cn-northwest-1 npx cdk deploy agentcore-cn-foundation agentcore-cn-me
   --region cn-northwest-1 --profile &lt;cn-profile&gt;
 </code></pre></div>
 <p><code>MemoryEndpoint</code> 是 Memory 服务地址（HTTPS 部署时为 <code>https://&lt;memory-domain&gt;</code>），agent 的 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> 就填它；<code>AcceptanceHostId</code> 是验收主机的实例 ID。证书不是公共 CA 签发的（Private CA 或自签）时，调用方还要信任它，见 <a href="#tls">传输加密 · 调用方信任</a>。</p>
-<p>不传 <code>memoryCertificateArn</code> / <code>memoryDomainName</code> 时，<code>MemoryEndpoint</code> 是 <code>http://internal-&lt;...&gt;.elb.amazonaws.com.cn</code>：调用方到 ALB 这一跳是明文，<strong>只适合验证，不要用于真实数据</strong>。</p>
+<p>用 <code>-c allowPlainHttp=true</code> 代替证书参数部署时，<code>MemoryEndpoint</code> 是 <code>http://internal-&lt;...&gt;.elb.amazonaws.com.cn</code>：调用方到 ALB 这一跳是明文，<strong>只适合验证，不要用于真实数据</strong>。证书参数和 <code>allowPlainHttp</code> 都不传时，<code>cdk synth</code> 直接报错。</p>
 <p><strong>7. 在 VPC 内验证服务</strong></p>
 <div class="codeblock"><pre><code class="language-bash">aws ssm start-session --target &lt;AcceptanceHostId&gt; --region cn-northwest-1 --profile &lt;cn-profile&gt;
 # 以下在主机上执行；私有 / 自签证书时给 curl 加 --cacert &lt;ca.pem&gt;
@@ -362,7 +366,7 @@ unset KEY
 <p><strong>9. 收尾</strong></p>
 <ul>
 <li>删除验收主机：<code>CTX</code> 里改成 <code>-c memoryAcceptanceHost=false</code>，重新执行第 5 步的 <code>cdk deploy</code>。</li>
-<li>生产环境收紧调用方允许列表（<code>-c memoryAllowedPrincipals=...</code>，见 <a href="#allowlist">调用方允许列表</a>）。</li>
+<li>加固建议：定期检查允许列表，只保留实际在用的 Runtime 执行角色和运维角色（见 <a href="#allowlist">调用方允许列表</a>）。</li>
 </ul>
 <h2 id="tls"><span class="num">2</span>传输加密</h2>
 <p><strong>证书</strong>（ACM 证书必须和 Memory 栈在同一区域）。中国区 ACM 不签发公共证书，三种来源：</p>
@@ -482,13 +486,18 @@ export AWS_CA_BUNDLE=$PWD/memory-ca-bundle.pem
 </tr>
 <tr>
 <td><code>memoryAllowedPrincipals</code></td>
-<td>生产建议</td>
-<td>调用方允许列表，见 <a href="#allowlist">调用方允许列表</a></td>
+<td>必填（<code>testMode</code> 除外）</td>
+<td>调用方允许列表，逗号分隔，默认拒绝，见 <a href="#allowlist">调用方允许列表</a></td>
+</tr>
+<tr>
+<td><code>allowPlainHttp</code></td>
+<td>可选</td>
+<td>默认 <code>false</code>。没有证书参数时必须显式设为 <code>true</code> 才允许以 HTTP 80 部署（仅验证，不要用于真实数据）</td>
 </tr>
 <tr>
 <td><code>pipIndexUrl</code></td>
 <td>可选</td>
-<td>CodeBuild 构建镜像时用的 PyPI 镜像，默认阿里云 <code>https://mirrors.aliyun.com/pypi/simple/</code>（<code>infra/cdk.json</code>）。改它要重新部署构建栈</td>
+<td>CodeBuild 构建镜像时用的 PyPI 镜像，默认阿里云 <code>https://mirrors.aliyun.com/pypi/simple/</code>（<code>infra/cdk.json</code>），这是第三方镜像，可以换成你信任的镜像。lock 文件带每个包的 sha256，安装时用 <code>--require-hashes</code> 校验，镜像无法替换文件内容。改它要重新部署构建栈</td>
 </tr>
 <tr>
 <td><code>prefix</code></td>
@@ -541,12 +550,15 @@ export AWS_CA_BUNDLE=$PWD/memory-ca-bundle.pem
 <p>AgentCore Runtime 只支持部分可用区：cn-north-1 只支持 AZ ID <code>cnn1-az1</code>、<code>cnn1-az2</code>，cn-northwest-1 三个都支持。新建 VPC 时取前两个可用区，已实测落在支持的 AZ 上；复用 VPC 时，确认 Runtime 要用的私有子网在支持的 AZ 里（<code>aws ec2 describe-subnets --query "Subnets[].[SubnetId,AvailabilityZoneId]"</code>）。</p>
 <p>内网 ALB 只放行 VPC CIDR，Memory 服务不对公网开放。</p>
 <h2 id="allowlist"><span class="num">6</span>调用方允许列表</h2>
-<p>服务用预签名 STS <code>GetCallerIdentity</code> 识别调用方的 IAM 身份，再按 ARN 允许列表放行（原理见 <a href="design.html#security">设计说明 · 安全</a>）。默认允许列表是本账号的任意 assumed-role：</p>
-<div class="codeblock"><pre><code class="language-text">arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/*
+<p>服务用预签名 STS <code>GetCallerIdentity</code> 识别调用方的 IAM 身份，再按 ARN 允许列表放行（原理见 <a href="design.html#security">设计说明 · 安全</a>）。<strong>允许列表是必填项，默认拒绝</strong>：不在列表里的调用方一律 403，列表为空时所有请求都被拒绝；非 <code>testMode</code> 部署不传 <code>memoryAllowedPrincipals</code> 时 <code>cdk synth</code> 直接报错。写法是逗号分隔的 assumed-role ARN 通配：</p>
+<div class="codeblock"><pre><code class="language-text">-c memoryAllowedPrincipals=arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/memory-cs-agent-runtime/*,arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/&lt;运维角色&gt;/*
 </code></pre></div>
-<p>Runtime 执行角色、验收主机角色、SSO 角色都属于 assumed-role；<strong>IAM 用户不在其中</strong>，用 IAM 用户的长期 key 调用会得到 403。生产环境收紧到具体角色，多个用逗号分隔：</p>
-<div class="codeblock"><pre><code class="language-text">-c memoryAllowedPrincipals=arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/&lt;RuntimeRole&gt;/*,arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/&lt;运维角色&gt;/*
-</code></pre></div>
+<ul>
+<li>第一项是 <a href="guidance.html#sample">开发指南</a> 里客服 agent 的 Runtime 执行角色，换成你自己的 Runtime 执行角色名；还没建角色时先写好名字，角色建好后即可生效。</li>
+<li>开启验收主机（<code>memoryAcceptanceHost=true</code>）时，栈会自动把验收主机的角色加进列表，不用手写。</li>
+<li><strong>IAM 用户不在其中</strong>，用 IAM 用户的长期 key 调用会得到 403；本机调试请用 SSO 角色或 <code>aws sts assume-role</code> 的临时凭证，并把该角色加入列表。</li>
+<li>只有 <code>-c testMode=true</code> 且未传允许列表时，才回退为本账号任意 assumed-role（<code>arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/*</code>），用于一次性测试。</li>
+</ul>
 <h2 id="runtime"><span class="num">7</span>Runtime 接入要点</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -669,7 +681,7 @@ export AGENTCORE_CN_MEMORY_ENDPOINT=https://&lt;memory-domain&gt;:18443 AWS_CA_B
 <p>用到 IngestData（导入历史 / CRM 数据）时，再按 <a href="guidance.html#api-examples">开发指南 · 常用请求示例</a> 检查：返回 <code>sessionId</code>；同一个 <code>clientToken</code> 重复调用返回同一个 <code>sessionId</code>；ListActors 不含该 actor（内容不进短期记忆）；1 分钟内该 actor 的 namespace 下出现记录。</p>
 <h2 id="ops"><span class="num">10</span>运维与排障</h2>
 <h3 id="日志">日志</h3>
-<p>另有两类审计日志：VPC flow log（foundation 栈的日志组，名字含 <code>FlowLogs</code>，保留 1 个月；用 <code>-c vpcId</code> 复用已有 VPC 时不创建）和 ALB 访问日志（memory 栈的 S3 桶 <code>…-alblogs…</code>，前缀 <code>memory-alb/</code>，保留 90 天）。build 栈的源码桶的访问日志写到同栈的 <code>…-accesslogs…</code> 桶。</p>
+<p>api 日志里每次调用有一行审计记录 <code>audit caller=&lt;调用方 ARN&gt; operation=&lt;操作&gt; memory=&lt;memory id&gt; status=&lt;HTTP 状态&gt;</code>（不含请求头和请求内容），可用 <code>--filter-pattern '"audit caller="'</code> 查询。另有两类审计日志：VPC flow log（foundation 栈的日志组，名字含 <code>FlowLogs</code>，保留 1 个月；用 <code>-c vpcId</code> 复用已有 VPC 时不创建）和 ALB 访问日志（memory 栈的 S3 桶 <code>…-alblogs…</code>，前缀 <code>memory-alb/</code>，保留 90 天）。build 栈的源码桶的访问日志写到同栈的 <code>…-accesslogs…</code> 桶。</p>
 <p>memory 栈为 api 和 worker 各建一个日志组（名字含 <code>apiLogs</code> / <code>workerLogs</code>，保留 1 个月）：</p>
 <div class="codeblock"><pre><code class="language-bash">aws logs describe-log-groups --log-group-name-prefix agentcore-cn-memory \
   --query 'logGroups[].logGroupName' --output text --region cn-northwest-1 --profile &lt;cn-profile&gt;

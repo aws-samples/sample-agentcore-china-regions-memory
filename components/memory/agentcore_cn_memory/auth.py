@@ -75,6 +75,5 @@ class Authenticator:
         return node.text
 
     def _allowed(self, arn: str) -> bool:
-        # Any valid AWS identity can sign GetCallerIdentity, so default to "same account only".
-        patterns = self.settings.allowed_principals or [f"arn:*:*::{self.settings.account_id}:*"]
-        return any(fnmatch.fnmatchcase(arn, p) for p in patterns)
+        # Fail closed: any valid AWS identity can sign GetCallerIdentity, so an empty allow list admits nobody.
+        return any(fnmatch.fnmatchcase(arn, p) for p in self.settings.allowed_principals)

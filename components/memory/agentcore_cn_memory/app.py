@@ -19,6 +19,7 @@ from .serde import memory_id_of
 from .service import MemoryService
 
 log = logging.getLogger(__name__)
+audit_log = logging.getLogger("agentcore_cn_memory.audit")
 
 
 async def _body(request: Request) -> dict[str, Any]:
@@ -72,13 +73,25 @@ async def _unexpected(_: Request, exc: Exception) -> JSONResponse:
 
 
 async def _authenticate(request: Request, call_next):
-    if request.url.path != "/ping":
-        try:
-            request.state.caller = await run_in_threadpool(
-                request.app.state.authenticator.authenticate, request.headers.get(IDENTITY_HEADER))
-        except ApiError as exc:
-            return error_response(exc.code, exc.status, exc.message)
-    return await call_next(request)
+    if request.url.path == "/ping":
+        return await call_next(request)
+    caller = None
+    try:
+        caller = await run_in_threadpool(request.app.state.authenticator.authenticate, request.headers.get(IDENTITY_HEADER))
+        request.state.caller = caller
+        response = await call_next(request)
+    except ApiError as exc:
+        response = error_response(exc.code, exc.status, exc.message)
+    _audit(request, caller, response.status_code)
+    return response
+
+
+def _audit(request: Request, caller: str | None, status: int) -> None:
+    """One audit line per API call: caller ARN, operation, memory id, status. Never headers or payloads."""
+    route = request.scope.get("route")
+    memory = request.scope.get("path_params", {}).get("memory_id")
+    audit_log.info("audit caller=%s operation=%s memory=%s status=%s", caller or "-",
+                   getattr(route, "name", None) or request.method, memory_id_of(unquote(memory)) if memory else "-", status)
 
 
 class _Operation:

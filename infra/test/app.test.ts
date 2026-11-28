@@ -9,7 +9,7 @@ import { MemoryStack } from '../lib/memory-stack';
 const env = { account: '111111111111', region: 'cn-northwest-1' };
 
 function synth(context: Record<string, string> = {}) {
-  const app = new App({ context: { llmProvider: 'openai', llmModel: 'chat', embeddingProvider: 'openai', embeddingModel: 'emb', ...context } });
+  const app = new App({ context: { llmProvider: 'openai', llmModel: 'chat', embeddingProvider: 'openai', embeddingModel: 'emb', memoryAllowedPrincipals: 'arn:aws-cn:sts::111111111111:assumed-role/AgentRuntimeRole/*', allowPlainHttp: 'true', ...context } });
   const config = loadConfig(app.node);
   const foundation = new FoundationStack(app, 'f', { env, config });
   return { build: new BuildStack(app, 'b', { env, config }), foundation, memory: new MemoryStack(app, 'm', { env, config, foundation }) };
@@ -76,7 +76,7 @@ test.each([
   ['HTTP', {}],
   ['HTTPS', { memoryCertificateArn: 'arn:aws-cn:acm:cn-northwest-1:111111111111:certificate/00000000-0000-0000-0000-000000000000', memoryDomainName: 'memory.example.internal' }],
 ])('cdk_nag AWS Solutions checks report no unsuppressed errors or warnings (%s)', (_name, extra) => {
-  const app = new App({ context: { llmProvider: 'openai', llmModel: 'chat', embeddingProvider: 'openai', embeddingModel: 'emb', memoryAcceptanceHost: 'true', ...extra } });
+  const app = new App({ context: { llmProvider: 'openai', llmModel: 'chat', embeddingProvider: 'openai', embeddingModel: 'emb', memoryAcceptanceHost: 'true', memoryAllowedPrincipals: 'arn:aws-cn:sts::111111111111:assumed-role/AgentRuntimeRole/*', allowPlainHttp: 'true', ...extra } });
   const config = loadConfig(app.node);
   const foundation = new FoundationStack(app, 'nf', { env, config });
   const all = [new BuildStack(app, 'nb', { env, config }), foundation, new MemoryStack(app, 'nm', { env, config, foundation })];
@@ -104,4 +104,20 @@ test('memory ALB serves HTTPS only when a certificate and domain are given', () 
     .flatMap((r: any) => r.Properties.SecurityGroupIngress ?? []).map((i: any) => i.FromPort);
   expect(ports).not.toContain(80);
   expect(() => synth({ memoryCertificateArn: cert })).toThrow(/set together/);
+});
+
+
+test('fail closed: allow list and HTTPS are required outside testMode', () => {
+  expect(() => synth({ memoryAllowedPrincipals: '' })).toThrow(/memoryAllowedPrincipals/);
+  expect(() => synth({ allowPlainHttp: 'false' })).toThrow(/allowPlainHttp/);
+  const { memory } = synth({ memoryAllowedPrincipals: '', allowPlainHttp: 'false', testMode: 'true' });
+  const env = JSON.stringify(Template.fromStack(memory).findResources('AWS::ECS::TaskDefinition'));
+  expect(env).toContain('MEMORY_ALLOWED_PRINCIPALS');
+});
+
+test('acceptance host role is added to the allow list', () => {
+  const { memory } = synth({ memoryAcceptanceHost: 'true' });
+  const env = JSON.stringify(Template.fromStack(memory).findResources('AWS::ECS::TaskDefinition'));
+  expect(env).toMatch(/AgentRuntimeRole\/\*,arn:/);
+  expect(env).toContain('AcceptanceHostRole');
 });

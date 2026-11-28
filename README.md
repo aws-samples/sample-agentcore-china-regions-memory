@@ -8,7 +8,7 @@ AgentCore in the China Regions offers Runtime, Gateway, Identity, Code Interpret
 
 ## Disclaimer
 
-This is sample code for demonstration and learning purposes. It is not intended for production use without review, testing and hardening by you. You are responsible for evaluating it against your own security, compliance, availability and cost requirements before using it with real data, and for the AWS resources it creates in your account (Aurora, ECS Fargate, ALB, NAT gateways and so on are billed while they exist).
+This is sample code for demonstration and learning purposes. It is not intended for production use without review, testing and hardening by you. You are responsible for evaluating it against your own security, compliance, availability and cost requirements before using it with real data, and for the AWS resources it creates in your account (Aurora, ECS Fargate, ALB, NAT gateways and so on are billed while they exist). Security responsibilities are shared as described in the [AWS Shared Responsibility Model](https://aws.amazon.com/compliance/shared-responsibility-model/).
 
 ## Why this project
 
@@ -120,7 +120,7 @@ cd infra && npm ci && npm test
 
 ## Security
 
-Deploy the internal ALB with TLS: pass `-c memoryCertificateArn=<ACM certificate> -c memoryDomainName=<name in the certificate>` and the stack creates an HTTPS (443) listener only, plus a private hosted zone for the name; `AGENTCORE_CN_MEMORY_ENDPOINT` is then `https://<name>`. In the China Regions the certificate is imported into ACM or issued by AWS Private CA; callers trust a private CA through `AWS_CA_BUNDLE`. See [docs/deploy.html](docs/deploy.html#tls). Without these two settings the ALB serves **plain HTTP inside the VPC** (memory content and the presigned STS identity header unencrypted) and synth warns: use that only for evaluation. Keep the allow list of caller role ARNs as small as possible, and do not log request headers.
+Deploy the internal ALB with TLS: pass `-c memoryCertificateArn=<ACM certificate> -c memoryDomainName=<name in the certificate>` and the stack creates an HTTPS (443) listener only, plus a private hosted zone for the name; `AGENTCORE_CN_MEMORY_ENDPOINT` is then `https://<name>`. In the China Regions the certificate is imported into ACM or issued by AWS Private CA; callers trust a private CA through `AWS_CA_BUNDLE`. See [docs/deploy.html](docs/deploy.html#tls). Plain HTTP inside the VPC (memory content and the presigned STS identity header unencrypted) is only possible with an explicit `-c allowPlainHttp=true`, for evaluation; without a certificate or that flag, synth fails. The caller allow list (`-c memoryAllowedPrincipals`) is required and fails closed: callers that are not listed get 403. Keep the allow list of caller role ARNs as small as possible, and do not log request headers.
 
 See [CONTRIBUTING](CONTRIBUTING.md#security-issue-notifications) for more information.
 

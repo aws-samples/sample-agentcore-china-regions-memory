@@ -38,6 +38,12 @@ def main(argv: list[str] | None = None) -> None:
         Database(settings.database_url, max_size=1).migrate()
         return
 
+    missing = settings.missing_model_settings()
+    if missing:
+        raise SystemExit(f"set {', '.join(missing)}: any OpenAI-compatible chat and embedding endpoint")
+    if not settings.auth_disabled and not settings.allowed_principals:
+        logging.getLogger(__name__).warning(
+            "MEMORY_ALLOWED_PRINCIPALS is empty: every request will be denied (fail closed)")
     db, records = _components(settings)
     if args.command == "api":
         import uvicorn

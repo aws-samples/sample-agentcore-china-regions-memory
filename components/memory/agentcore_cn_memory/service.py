@@ -21,6 +21,7 @@ _MEMORY_NAME = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]{0,47}$")
 _PAYLOAD_TYPES = ("conversational", "blob", "json")
 
 
+MAX_TOP_K = 100  # upper bound for RetrieveMemoryRecords topK / maxResults
 _SELECT_MEMORY = "SELECT * FROM memories WHERE memory_id = %s"
 _SELECT_MEMORY_FOR_UPDATE = "SELECT * FROM memories WHERE memory_id = %s FOR UPDATE"
 
@@ -402,6 +403,8 @@ class MemoryService:
         require(criteria, "searchQuery")
         self._load_memory(memory_id)
         top_k = int(criteria.get("topK") or body.get("maxResults") or 10)
+        if not 1 <= top_k <= MAX_TOP_K:
+            raise ValidationException(f"topK must be between 1 and {MAX_TOP_K}")
         records = self.records.search(memory_id, criteria["searchQuery"], top_k, body.get("namespace"), body.get("namespacePath"),
                                       criteria.get("memoryStrategyId"), criteria.get("metadataFilters"))
         return {"memoryRecordSummaries": records}

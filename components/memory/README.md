@@ -111,12 +111,12 @@ namespace 模板变量：`{actorId}`、`{sessionId}`、`{memoryStrategyId}`，�
 | `DATABASE_URL` | — | `postgresql://user:pass@host:5432/db`（Aurora PostgreSQL，需 `vector` 扩展）；未设置时由 `PGHOST` / `PGPORT` / `PGDATABASE` / `PGUSER` / `PGPASSWORD` 拼接（CDK 部署使用这种方式） |
 | `AWS_REGION` | `cn-north-1` | 用于生成 ARN（`aws-cn` 分区） |
 | `MEMORY_ACCOUNT_ID` | `000000000000` | 生成 Memory ARN 的账号 ID；也是默认的调用方账号允许列表（CDK 部署时设为部署账号） |
-| `MEMORY_ALLOWED_PRINCIPALS` | 同账号全部 | 逗号分隔的 IAM ARN 通配，如 `arn:aws-cn:sts::123456789012:assumed-role/AgentRuntimeRole/*` |
+| `MEMORY_ALLOWED_PRINCIPALS` | 空 = 全部拒绝 | 逗号分隔的 IAM ARN 通配，如 `arn:aws-cn:sts::123456789012:assumed-role/AgentRuntimeRole/*` |
 | `MEMORY_AUTH_DISABLED` | `false` | 仅本地开发使用 |
 | `LLM_PROVIDER` | `openai` | 只支持 `openai`（任意 OpenAI 兼容端点）；其他值拒绝启动 |
-| `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | — / — / `deepseek-chat` | 抽取 / 摘要用的模型 |
+| `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | 必填 / — / 必填 | 抽取 / 摘要用的模型，任意 OpenAI 兼容服务；不设置时 api / worker 拒绝启动 |
 | `EMBEDDING_PROVIDER` | 同 `LLM_PROVIDER` | 只支持 `openai`；其他值拒绝启动 |
-| `EMBEDDING_BASE_URL` / `EMBEDDING_API_KEY` / `EMBEDDING_MODEL` / `EMBEDDING_DIMS` | 同 LLM / 同 LLM / `BAAI/bge-m3` / `1024` | OpenAI 兼容 `/v1/embeddings` |
+| `EMBEDDING_BASE_URL` / `EMBEDDING_API_KEY` / `EMBEDDING_MODEL` / `EMBEDDING_DIMS` | 同 LLM / 同 LLM / 必填 / `1024` | OpenAI 兼容 `/v1/embeddings` |
 | `LLM_TEMPERATURE` | 空 | 设置后才传 temperature（Sonnet 5.x 不接受） |
 | `MEM0_COLLECTION` | `agentcore_memory_records` | mem0 向量表名 |
 | `MEM0_HISTORY_DB` | `/tmp/mem0_history.db` | mem0 本地历史库（SQLite）路径 |

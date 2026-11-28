@@ -24,7 +24,8 @@ def make(arn="arn:aws-cn:sts::123456789012:assumed-role/AgentRole/s", status=200
         calls.append(str(request.url))
         return httpx.Response(status, text=STS_OK.format(arn=arn))
 
-    base = {"auth_disabled": False, "account_id": "123456789012", "allowed_principals": []}
+    base = {"auth_disabled": False, "account_id": "123456789012",
+            "allowed_principals": ["arn:aws-cn:sts::123456789012:assumed-role/AgentRole/*"]}
     auth = Authenticator(Settings(**{**base, **settings}), http=httpx.Client(transport=httpx.MockTransport(handler)))
     return auth, calls
 
@@ -59,8 +60,14 @@ def test_rejects_bad_signature_and_missing_header():
         auth.authenticate(None)
 
 
-def test_default_allows_same_account_only():
+def test_other_account_is_denied():
     auth, _ = make(arn="arn:aws-cn:sts::999999999999:assumed-role/Other/s")
+    with pytest.raises(AccessDeniedException):
+        auth.authenticate(header(URL))
+
+
+def test_empty_allow_list_denies_everyone():
+    auth, _ = make(allowed_principals=[])
     with pytest.raises(AccessDeniedException):
         auth.authenticate(header(URL))
 

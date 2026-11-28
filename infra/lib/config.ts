@@ -43,6 +43,8 @@ export interface AppConfig {
   memoryCertificateArn?: string;
   /** Domain name in that certificate; the stack creates a private hosted zone record pointing it at the ALB. */
   memoryDomainName?: string;
+  /** Explicit opt-in to a plain-HTTP listener (evaluation only) when no certificate is given. */
+  allowPlainHttp: boolean;
   /** Optional in-VPC host (SSM Session Manager only, no inbound ports) for running the Memory acceptance scripts. */
   memoryAcceptanceHost: boolean;
   /** mem0 collection (pgvector table) for long-term records; change it together with the embedding model / dims. */
@@ -84,6 +86,7 @@ export function loadConfig(node: Node): AppConfig {
     memoryAllowedPrincipals: ctx(node, 'memoryAllowedPrincipals'),
     memoryCertificateArn: ctx(node, 'memoryCertificateArn'),
     memoryDomainName: ctx(node, 'memoryDomainName'),
+    allowPlainHttp: bool(ctx(node, 'allowPlainHttp'), false),
     memoryAcceptanceHost: bool(ctx(node, 'memoryAcceptanceHost'), false),
     memoryCollection: ctx(node, 'memoryCollection'),
     enableMemory: bool(ctx(node, 'enableMemory'), true),
