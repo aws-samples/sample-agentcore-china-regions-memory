@@ -402,7 +402,8 @@ class MemoryService:
         criteria = body["searchCriteria"]
         require(criteria, "searchQuery")
         self._load_memory(memory_id)
-        top_k = int(criteria.get("topK") or body.get("maxResults") or 10)
+        raw_top_k = criteria.get("topK", body.get("maxResults"))
+        top_k = 10 if raw_top_k is None else int(raw_top_k)
         if not 1 <= top_k <= MAX_TOP_K:
             raise ValidationException(f"topK must be between 1 and {MAX_TOP_K}")
         records = self.records.search(memory_id, criteria["searchQuery"], top_k, body.get("namespace"), body.get("namespacePath"),

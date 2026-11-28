@@ -22,3 +22,14 @@ def test_unexpected_error_returns_service_exception():
 
 def test_ping():
     assert TestClient(create_app(_Boom())).get("/ping").json() == {"status": "Healthy"}
+
+
+def test_list_memories_without_trailing_slash_is_not_redirected():
+    class _List:
+        def list_memories(self, body):
+            return {"memories": []}
+
+    client = TestClient(create_app(_List()))
+    for path in ("/memories/", "/memories"):
+        resp = client.post(path, json={}, follow_redirects=False)
+        assert resp.status_code == 200 and resp.json() == {"memories": []}

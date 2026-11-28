@@ -175,6 +175,9 @@ export class MemoryStack extends Stack {
         // Fail closed: only the listed caller roles, and only through this VPC's endpoint.
         invoke(iam.Effect.ALLOW, { StringEquals: { 'aws:SourceVpce': endpoint.vpcEndpointId }, ArnLike: { 'aws:PrincipalArn': allowedPrincipals } }),
         invoke(iam.Effect.DENY, { StringNotEquals: { 'aws:SourceVpce': endpoint.vpcEndpointId } }),
+        // Same-account callers are allowed when EITHER the identity policy or the resource policy allows them, so
+        // the list is enforced with an explicit Deny for every principal that is not listed.
+        invoke(iam.Effect.DENY, { ArnNotLike: { 'aws:PrincipalArn': allowedPrincipals } }),
       ] }),
       deployOptions: { stageName: 'prod', throttlingRateLimit: 200, throttlingBurstLimit: 400 },
       cloudWatchRole: false,
@@ -210,6 +213,8 @@ export class MemoryStack extends Stack {
       { id: 'AwsSolutions-COG4', reason: 'Callers are AWS workloads (AgentCore Runtime roles) authorized with AWS_IAM (SigV4), not Cognito users.' },
     ], true);
 
+    // Drop CDK's default stage URL output: it is the non-endpoint host name, which a private API cannot use.
+    restApi.node.tryRemoveChild('Endpoint');
     this.endpoint = `https://${restApi.restApiId}-${endpoint.vpcEndpointId}.execute-api.${this.region}.${this.urlSuffix}/prod`;
     new CfnOutput(this, 'MemoryEndpoint', {
       value: this.endpoint,

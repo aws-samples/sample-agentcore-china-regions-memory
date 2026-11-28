@@ -113,7 +113,8 @@ class _Operation:
 
 
 def create_app(service: MemoryService) -> FastAPI:
-    app = FastAPI(title="AgentCore Memory (China regions)", docs_url=None, redoc_url=None)
+    # redirect_slashes off: a 307 would break botocore and expose the internal host name in Location.
+    app = FastAPI(title="AgentCore Memory (China regions)", docs_url=None, redoc_url=None, redirect_slashes=False)
     app.state.service = service
     app.add_exception_handler(ApiError, api_error_handler)
     app.add_exception_handler(Exception, _unexpected)
@@ -121,6 +122,8 @@ def create_app(service: MemoryService) -> FastAPI:
     app.add_api_route("/ping", _ping, methods=["GET"])
     for method, path, operation, status in ROUTES:
         app.add_api_route(path, _Operation(method, path, operation, status), methods=[method], name=operation)
+        if path.endswith("/"):  # API Gateway's {proxy+} drops the trailing slash (ListMemories: POST /memories/)
+            app.add_api_route(path.rstrip("/"), _Operation(method, path, operation, status), methods=[method], name=operation)
     return _KeepEncodedSlashes(app)
 
 

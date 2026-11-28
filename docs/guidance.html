@@ -893,17 +893,21 @@ botocore[crt]==1.44.3
 <p><strong><code>Dockerfile</code></strong>——三处改动之一是中间那两行 <code>COPY sdk</code> / <code>pip install</code>：</p>
 <div class="codeblock"><pre><code class="language-dockerfile"># Build from the repo root:  docker build --platform linux/arm64 -f examples/memory-cs-agent/Dockerfile .
 # (or scripts/build-images.sh in China-region CodeBuild). AgentCore Runtime requires ARM64.
-ARG BASE_IMAGE=public.ecr.aws/docker/library/python:3.12-slim
-# checkov:skip=CKV_DOCKER_7: the base image is a build argument; its default is the versioned tag 3.12-slim
+# Pinned by digest for reproducible builds. Rebuild on a patched base regularly: look up the current digest
+# (docker buildx imagetools inspect public.ecr.aws/docker/library/python:3.12-slim) and pass it as BASE_IMAGE.
+ARG BASE_IMAGE=public.ecr.aws/docker/library/python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
+# checkov:skip=CKV_DOCKER_7: the base image is a build argument; its default is pinned by digest
 # nosemgrep
 FROM ${BASE_IMAGE}
+# PIP_INDEX_URL defaults to a third-party PyPI mirror reachable from the China Regions; replace it with a mirror you
+# trust (infra: -c pipIndexUrl=...). Package hashes are verified, so the mirror cannot alter the pinned files.
 ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
 WORKDIR /app
 COPY examples/memory-cs-agent/requirements.lock .
-RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} -r requirements.lock
+RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} --require-hashes -r requirements.lock
 # China regions only: route Memory calls to the self-hosted service (active when AGENTCORE_CN_MEMORY_ENDPOINT is set)
 COPY sdk /tmp/agentcore-cn
-RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} /tmp/agentcore-cn &amp;&amp; rm -rf /tmp/agentcore-cn
+RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} --no-deps /tmp/agentcore-cn &amp;&amp; rm -rf /tmp/agentcore-cn
 COPY examples/memory-cs-agent/ .
 # Run as an unprivileged user (port 8080 needs no root)
 RUN useradd --uid 10001 --no-create-home agent
@@ -913,7 +917,7 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s CMD [&quot;python&quot;, &quot;-c&quot;, &quot;import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/ping')&quot;]
 CMD [&quot;opentelemetry-instrument&quot;, &quot;python&quot;, &quot;main.py&quot;]
 </code></pre></div>
-<p>构建上下文是仓库根目录，因为要把 <code>sdk/</code>（<code>agentcore-cn</code> 源码）复制进镜像。<code>PIP_INDEX_URL</code> 默认用国内 PyPI 镜像；基础镜像拉不到时用 <code>--build-arg BASE_IMAGE=...</code> 指向同步到中国区 ECR 的镜像。</p>
+<p>构建上下文是仓库根目录，因为要把 <code>sdk/</code>（<code>agentcore-cn</code> 源码）复制进镜像。依赖按 <code>requirements.lock</code> 里的 sha256 校验安装（<code>--require-hashes</code>），<code>agentcore-cn</code> 用 <code>--no-deps</code> 安装（它的依赖已在 lock 文件里）。<code>PIP_INDEX_URL</code> 默认用国内第三方 PyPI 镜像，可替换；基础镜像按 digest 固定，拉不到时用 <code>--build-arg BASE_IMAGE=...</code> 指向同步到中国区 ECR 的镜像。</p>
 <p><strong><code>create_memory.py</code>（完整）</strong>——建一个带 4 个策略的 memory。<code>{actorId}</code> / <code>{sessionId}</code> 是 namespace 模板，服务按每个事件的 actor 和 session 替换；episodic 策略的 <code>reflectionConfiguration</code> 把跨会话的反思洞察写到 <code>/episodes/{actorId}</code>：</p>
 <div class="codeblock"><pre><code class="language-python">&quot;&quot;&quot;Create (or reuse) the Memory used by the customer service agent, with the same four strategies the agentcore CLI
 template declares for a long- and short-term memory project.
@@ -966,9 +970,9 @@ export DEMO_REGION=cn-northwest-1     # 调用脚本读这个变量；不用 AWS
 </thead>
 <tbody>
 <tr>
-<td>A. 端口转发（<strong>未验证</strong>）</td>
+<td>A. 端口转发</td>
 <td>用 SSM 把本机 <code>localhost:18443</code> 转发到 <code>execute-api</code> 终端节点的 443，代码在本机跑，见 <a href="deploy.html#local">部署手册 · 在本机调用</a></td>
-<td>只在你确认可行时使用：SigV4 签名包含 <code>Host</code> 头（含端口），经转发后可能验签失败。本机凭证对应的角色要在 <code>memoryAllowedPrincipals</code> 里并有 <code>execute-api:Invoke</code></td>
+<td>本机凭证对应的角色要在 <code>memoryAllowedPrincipals</code> 里并有 <code>execute-api:Invoke</code></td>
 </tr>
 <tr>
 <td>B. 登录验收主机（<strong>推荐</strong>）</td>
@@ -1082,7 +1086,7 @@ aws iam put-role-policy --role-name memory-cs-agent-runtime --policy-name inline
   --policy-document file://policy.json --region cn-northwest-1 --profile &lt;cn-profile&gt;
 rm trust.json policy.json
 </code></pre></div>
-<p>secret ARN 末尾的 <code>-*</code> 匹配 Secrets Manager 自动追加的 6 位随机后缀。ECR 资源可以收紧到 <code>repository/agentcore-cn/memory-cs-agent</code>。</p>
+<p>secret ARN 末尾的 <code>-*</code> 匹配 Secrets Manager 自动追加的 6 位随机后缀。CloudTrail 里可能会看到这个角色调用 <code>logs:PutResourcePolicy</code> 被拒：这是 Runtime 尝试给日志组设置资源策略，不影响日志写入，按最小权限不授予。ECR 资源可以收紧到 <code>repository/agentcore-cn/memory-cs-agent</code>。</p>
 <p><strong>不需要</strong> Bedrock 权限（模型走 OpenAI 兼容端点），也不需要 <code>bedrock-agentcore:*</code> 的 Memory 权限（自建服务不经过它们）。Memory 只需要最后一条 <code>execute-api:Invoke</code>：资源 <code>&lt;MemoryApiArn&gt;/prod/*/*</code> 覆盖 stage <code>prod</code> 下所有方法和路径，需要时可以收紧到具体方法 / 路径。另外，API 的资源策略也必须放行这个角色：部署参数 <code>memoryAllowedPrincipals</code> 要包含 <code>arn:aws-cn:iam::&lt;account-id&gt;:role/memory-cs-agent-runtime</code>（部署手册的 <code>CTX</code> 已写好；角色名加了后缀时同步修改并重新部署）。</p>
 <h4 id="3b-子网和安全组">3b. 子网和安全组</h4>
 <p>Runtime 要放进 Memory 服务所在 VPC 的<strong>私有子网</strong>（有 NAT 出网：拉镜像、写日志、调模型端点）。foundation 栈新建的 VPC 可以按标签查到：</p>

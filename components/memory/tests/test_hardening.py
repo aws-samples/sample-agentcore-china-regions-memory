@@ -45,3 +45,13 @@ def test_audit_uses_caller_set_by_api_gateway(stack, caplog):
                   headers={"X-AgentCore-CN-Caller": "arn:aws-cn:sts::123456789012:assumed-role/AgentRuntimeRole/s"})
     assert any("caller=arn:aws-cn:sts::123456789012:assumed-role/AgentRuntimeRole/s operation=get_memory" in r.getMessage()
                and "status=404" in r.getMessage() for r in caplog.records)
+
+
+def test_top_k_zero_is_rejected():
+    from agentcore_cn_memory.errors import ValidationException
+    from agentcore_cn_memory.service import MemoryService
+
+    service = MemoryService.__new__(MemoryService)
+    service._load_memory = lambda memory_id, *a, **k: {}
+    with pytest.raises(ValidationException):
+        service.retrieve_records("mem-1", {"searchCriteria": {"searchQuery": "x", "topK": 0}})

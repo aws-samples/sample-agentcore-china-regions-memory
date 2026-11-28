@@ -96,6 +96,10 @@ test('memory API is private, IAM-authorized and reachable only through this VPC 
   const api = JSON.stringify(t.findResources('AWS::ApiGateway::RestApi'));
   expect(api).toContain('aws:SourceVpce');
   expect(api).toContain('AgentRuntimeRole');
+  // Explicit Deny for unlisted principals: same-account identity policies alone must not get through.
+  const statements = (Object.values(t.findResources('AWS::ApiGateway::RestApi'))[0] as any).Properties.Policy.Statement;
+  expect(statements.some((st: any) => st.Effect === 'Deny' && st.Condition?.ArnNotLike?.['aws:PrincipalArn'])).toBe(true);
+  expect(Object.keys(t.findOutputs('*')).filter((k) => k.startsWith('ApiEndpoint'))).toEqual([]);
   t.hasResourceProperties('AWS::EC2::VPCEndpoint', { PrivateDnsEnabled: false, VpcEndpointType: 'Interface' });
   // The NLB has no inbound rules and enforces them on non-PrivateLink traffic: only API Gateway gets through.
   t.hasResourceProperties('AWS::ElasticLoadBalancingV2::LoadBalancer', {

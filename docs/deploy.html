@@ -337,7 +337,7 @@ AWS_REGION=cn-northwest-1 npx cdk deploy agentcore-cn-foundation agentcore-cn-me
   &quot;${CTX[@]}&quot; --profile &lt;cn-profile&gt;
 </code></pre></div>
 <p><code>&lt;模型端点&gt;</code> 是 OpenAI 客户端的 <code>base_url</code>（通常以 <code>/v1</code> 结尾），embedding 默认用同一个端点；<code>&lt;dims&gt;</code> 必须和 embedding 模型实际输出的维度一致。其他参数见 <a href="#params">参数说明</a>。</p>
-<p><code>cdk deploy</code> 会列出要创建的 IAM 权限和安全组规则并询问是否继续，确认后输入 <code>y</code>（非交互环境加 <code>--require-approval never</code>）。生产环境建议先用 <code>npx cdk diff agentcore-cn-foundation agentcore-cn-memory "${CTX[@]}"</code> 看一遍变更。foundation 栈（VPC、Aurora）约 15–20 分钟，memory 栈约 4 分钟。</p>
+<p><code>cdk deploy</code> 会列出要创建的 IAM 权限和安全组规则并询问是否继续，确认后输入 <code>y</code>（非交互环境加 <code>--require-approval never</code>）。生产环境建议先用 <code>npx cdk diff agentcore-cn-foundation agentcore-cn-memory "${CTX[@]}"</code> 看一遍变更。foundation 栈（VPC、Aurora）约 15–20 分钟，memory 栈约 10 分钟（API Gateway、VPC 终端节点和 NLB）。</p>
 <p><strong>5. 取得输出</strong></p>
 <div class="codeblock"><pre><code class="language-bash">aws cloudformation describe-stacks --stack-name agentcore-cn-memory \
   --query &quot;Stacks[0].Outputs[].[OutputKey,OutputValue]&quot; --output table \
@@ -603,10 +603,7 @@ unset KEY
 </tbody>
 </table></div>
 <h2 id="local"><span class="num">8</span>在本机调用 Memory API（可选）</h2>
-<p><strong>推荐在验收主机上运行脚本</strong>（<a href="guidance.html#prepare">开发指南 · 准备</a> 的方式 B）。Memory API 是私有的，只能在部署 VPC 内访问。</p>
-<div class="callout warn"><b>本机端口转发未经验证</b>
-<p>下面的做法<strong>没有实测过</strong>，可能不通：SigV4 会把 <code>Host</code> 头（含端口 <code>:18443</code>）签进签名，API Gateway 按它收到的 <code>Host</code> 验签，经端口转发后两者是否一致取决于转发和 API Gateway 的处理。遇到签名错误时请改在验收主机上运行。</p>
-</div>
+<p>Memory API 是私有的，只能在部署 VPC 内访问。在本机运行脚本时，用 SSM 经验收主机把 <code>execute-api</code> 终端节点的 443 端口转发到本机（本地只监听 127.0.0.1）。2026-11-28 实测：经 <code>127.0.0.1:18443</code> 转发后 SigV4 签名可以通过验证。也可以直接在验收主机上运行（<a href="guidance.html#prepare">开发指南 · 准备</a> 的方式 B）。</p>
 <div class="codeblock"><pre><code class="language-bash"># 终端 1：保持运行。&lt;api-host&gt; 是 &lt;MemoryEndpoint&gt; 里的主机名：&lt;rest-api-id&gt;-&lt;vpce-id&gt;.execute-api.cn-northwest-1.amazonaws.com.cn
 aws ssm start-session --target &lt;AcceptanceHostId&gt; \
   --document-name AWS-StartPortForwardingSessionToRemoteHost \
