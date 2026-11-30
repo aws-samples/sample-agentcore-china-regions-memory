@@ -783,8 +783,8 @@ data.start_memory_extraction_job(memoryId=&quot;&lt;memory-id&gt;&quot;, extract
 </tr>
 <tr>
 <td>403 <code>User: arn:aws-cn:sts::…:assumed-role/&lt;角色&gt;/… is not authorized to perform: execute-api:Invoke on resource: …</code></td>
-<td>角色不在 <code>memoryAllowedPrincipals</code>，或角色的身份策略没有 <code>execute-api:Invoke</code>（资源 <code>&lt;MemoryApiArn&gt;/prod/*/*</code>）</td>
-<td>把角色 ARN（<code>arn:aws-cn:iam::&lt;account-id&gt;:role/&lt;name&gt;</code>）加进 <code>memoryAllowedPrincipals</code> 重新部署；给角色加身份策略（见 <a href="#allowlist">调用方授权</a>）</td>
+<td>看消息结尾：<code>… with an explicit deny in a resource-based policy</code> 表示角色不在 <code>memoryAllowedPrincipals</code>；<code>… because no identity-based policy allows …</code> 表示角色的身份策略没有 <code>execute-api:Invoke</code>（资源 <code>&lt;MemoryApiArn&gt;/prod/*/*</code>）</td>
+<td>前者把角色 ARN（<code>arn:aws-cn:iam::&lt;account-id&gt;:role/&lt;name&gt;</code>）加进 <code>memoryAllowedPrincipals</code> 重新部署；后者给角色加身份策略（见 <a href="#allowlist">调用方授权</a>）</td>
 </tr>
 <tr>
 <td>403 <code>Forbidden</code></td>
