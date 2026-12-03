@@ -30,7 +30,7 @@ export class BuildStack extends Stack {
       objectOwnership: s3.ObjectOwnership.BUCKET_OWNER_PREFERRED,
       lifecycleRules: [{ expiration: Duration.days(90) }],
       // Always retained: S3 delivers access logs with a delay, so emptying the bucket on stack deletion races with
-      // late deliveries and the delete fails. Remove it by hand after the stack (docs/deploy.html#cleanup).
+      // late deliveries and the delete fails. Remove it by hand after the stack (docs/deploy-en.html#cleanup).
       removalPolicy: RemovalPolicy.RETAIN,
     });
     NagSuppressions.addResourceSuppressions(accessLogs, [

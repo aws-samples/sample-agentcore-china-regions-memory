@@ -1,4 +1,4 @@
-"""A3: look at what is stored, with plain boto3 calls (what the SDKs do under the hood).
+"""Look at what is stored, with plain boto3 calls (what the SDKs do under the hood).
 
     python a3_inspect.py events  --actor alice --session demo-session-001   # short-term: raw events
     python a3_inspect.py records --actor alice                              # long-term: extracted records

@@ -66,11 +66,34 @@ def modify(strategy: dict[str, Any], spec: dict[str, Any]) -> None:
     if "description" in spec:
         strategy["description"] = spec["description"]
     if spec.get("configuration"):
-        cfg = spec["configuration"]
-        # modify uses the output-style configuration (type + extraction/consolidation/reflection)
-        strategy["configuration"] = cfg if "type" in cfg else _custom_configuration(cfg)
+        strategy["configuration"] = _modified_configuration(strategy, spec["configuration"])
     _apply_common(strategy, spec, defaults=False)
     strategy["updatedAt"] = to_epoch(now())
+
+
+def _modified_configuration(strategy: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
+    """UpdateMemory modifyMemoryStrategies[].configuration (ModifyStrategyConfiguration) merged into the stored form.
+
+    The input is already split by stage (extraction / consolidation / reflection, or selfManagedConfiguration) in the
+    same shape the strategy stores, so each given stage replaces the stored one and the others are kept.
+    """
+    current = dict(strategy.get("configuration") or {})
+    if "type" in cfg:  # full stored-form configuration (as returned by GetMemory)
+        return cfg
+    if "selfManagedConfiguration" in cfg:
+        if strategy["type"] != CUSTOM or current.get("type") != "SELF_MANAGED":
+            raise ValidationException("selfManagedConfiguration can only modify a self-managed strategy")
+        return {"type": "SELF_MANAGED", "selfManagedConfiguration": cfg["selfManagedConfiguration"]}
+    stages = {k: cfg[k] for k in ("extraction", "consolidation", "reflection") if cfg.get(k)}
+    if not stages:
+        raise ValidationException("configuration must contain extraction, consolidation, reflection or selfManagedConfiguration")
+    if current.get("type") == "SELF_MANAGED":
+        raise ValidationException("a self-managed strategy can only be modified with selfManagedConfiguration")
+    if not current.get("type"):
+        current["type"] = {SEMANTIC: "SEMANTIC_OVERRIDE", SUMMARIZATION: "SUMMARY_OVERRIDE", USER_PREFERENCE:
+                           "USER_PREFERENCE_OVERRIDE", EPISODIC: "EPISODIC_OVERRIDE"}.get(strategy["type"], "SEMANTIC_OVERRIDE")
+    current.update(stages)
+    return current
 
 
 def _apply_common(strategy: dict[str, Any], spec: dict[str, Any], defaults: bool = True) -> None:

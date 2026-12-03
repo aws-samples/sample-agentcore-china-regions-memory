@@ -164,7 +164,7 @@ def _metadata_filters(filters: list[dict[str, Any]] | None) -> tuple[dict[str, A
         op = f["operator"]
         right = (f.get("right") or {}).get("metadataValue") or {}
         if op == "EXISTS":
-            out[key] = "*"
+            out.setdefault(key, "*")  # any other condition on the key already implies it exists
             continue
         if op == "NOT_EXISTS":
             negations.append({key: "*"})
@@ -181,15 +181,39 @@ def _metadata_filters(filters: list[dict[str, Any]] | None) -> tuple[dict[str, A
             value = right.get("stringValue")
         mem0_op = _FILTER_OPS[op]
         if mem0_op is None:
-            out[key] = {"in": value} if isinstance(value, list) else {"eq": value}
+            mem0_op = "in" if isinstance(value, list) else "eq"
         elif mem0_op == "contains":
             values = value if isinstance(value, list) else [value]
-            out[key] = {"contains": values[0]}
-            if len(values) > 1:  # mem0 allows one operator per key; check the rest in Python
-                post.append(lambda payload, k=key, vs=values: all(v in (payload.get(k) or []) for v in vs))
-        else:
+            if len(values) > 1:  # mem0 takes one value per operator; check the rest in Python
+                post.append(lambda payload, k=key, vs=values[1:]: all(v in (payload.get(k) or []) for v in vs))
+            value = values[0]
+        # Conditions are ANDed: several operators on one key are combined in the same mem0 condition; a repeated
+        # operator on the same key is checked in Python instead of overwriting the first one.
+        current = out.get(key)
+        if not isinstance(current, dict):
             out[key] = {mem0_op: value}
+        elif mem0_op not in current:
+            current[mem0_op] = value
+        else:
+            post.append(lambda payload, k=key, o=mem0_op, v=value: _matches(payload.get(k), o, v))
     return out, negations, post
+
+
+def _matches(actual: Any, op: str, expected: Any) -> bool:
+    """Python check of one translated condition (used when a key carries the same operator twice)."""
+    if actual is None:
+        return False
+    if op == "eq":
+        return actual == expected
+    if op == "in":
+        return actual in expected
+    if op == "contains":
+        return expected in actual if isinstance(actual, (list, str)) else False
+    try:
+        a, b = float(actual), float(expected)
+    except (TypeError, ValueError):
+        return False
+    return {"gt": a > b, "gte": a >= b, "lt": a < b, "lte": a <= b}[op]
 
 
 def _anchor(namespaces: list[str]) -> str:

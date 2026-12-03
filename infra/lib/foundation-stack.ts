@@ -46,7 +46,7 @@ export class FoundationStack extends Stack {
       containerInsightsV2: ecs.ContainerInsights.ENABLED,
     });
 
-    // Model endpoint credentials are created out of band (aws secretsmanager create-secret, see docs/deploy.html) so keys never enter CFN.
+    // Model endpoint credentials are created out of band (aws secretsmanager create-secret, see docs/deploy-en.html) so keys never enter CFN.
     this.modelSecret = secretsmanager.Secret.fromSecretNameV2(this, 'ModelSecret', cfg.modelSecretName);
 
     this.databaseSecurityGroup = new ec2.SecurityGroup(this, 'DbSg', { vpc: this.vpc, allowAllOutbound: false });

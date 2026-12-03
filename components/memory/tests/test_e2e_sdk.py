@@ -154,6 +154,25 @@ def test_records_crud_namespaces_and_metadata(agentcore_env, memory):
         {"left": {"metadataKey": "env"}, "operator": "NOT_EXISTS"}])
     assert [r["memoryRecordId"] for r in missing["memoryRecordSummaries"]] == [ids["r3"]]
 
+    # several conditions on one key are ANDed (a range), including a repeated operator
+    def priority(*conds):
+        return [{"left": {"metadataKey": "priority"}, "operator": op, "right": {"metadataValue": {"numberValue": n}}} for op, n in conds]
+    ranges = [
+        ((("GREATER_THAN", 3), ("LESS_THAN", 10)), [ids["r1"]]),
+        ((("GREATER_THAN", 6), ("LESS_THAN", 10)), []),  # the first condition is not dropped
+        ((("GREATER_THAN", 6), ("GREATER_THAN", 1)), []),  # nor is a repeated operator
+    ]
+    for conds, expected in ranges:
+        listed_range = gmdp.list_memory_records(memoryId=mid, namespace="/kb/", metadataFilters=priority(*conds))
+        assert [r["memoryRecordId"] for r in listed_range["memoryRecordSummaries"]] == expected, conds
+        searched_range = gmdp.retrieve_memory_records(memoryId=mid, namespace="/kb/", searchCriteria={
+            "searchQuery": "deploy", "metadataFilters": priority(*conds)})
+        assert [r["memoryRecordId"] for r in searched_range["memoryRecordSummaries"]] == expected, conds
+    exists_and_value = gmdp.list_memory_records(memoryId=mid, namespace="/kb/", metadataFilters=[
+        {"left": {"metadataKey": "env"}, "operator": "EQUALS_TO", "right": {"metadataValue": {"stringValue": "dev"}}},
+        {"left": {"metadataKey": "env"}, "operator": "EXISTS"}])
+    assert [r["memoryRecordId"] for r in exists_and_value["memoryRecordSummaries"]] == [ids["r2"]]
+
     gmdp.batch_update_memory_records(memoryId=mid, records=[{"memoryRecordId": ids["r1"], "timestamp": now, "content": {"text": "deploy on thursdays"}}])
     assert gmdp.get_memory_record(memoryId=mid, memoryRecordId=ids["r1"])["memoryRecord"]["content"]["text"] == "deploy on thursdays"
 
@@ -203,6 +222,52 @@ def test_update_memory_strategies(agentcore_env, memory):
     assert custom["configuration"]["extraction"]["customExtractionConfiguration"]["semanticExtractionOverride"]["appendToPrompt"] == "Only keep product names"
     listed = control.list_memories()["memories"]
     assert memory["id"] in {m["id"] for m in listed}
+
+
+def test_modify_strategy_configuration(agentcore_env, memory):
+    """UpdateMemory modifyMemoryStrategies with a botocore-shaped configuration (per stage) replaces only that stage."""
+    control = boto3.client("bedrock-agentcore-control", region_name="cn-north-1")
+    added = control.update_memory(memoryId=memory["id"], memoryStrategies={"addMemoryStrategies": [{"customMemoryStrategy": {
+        "name": "tunable", "configuration": {"semanticOverride": {
+            "extraction": {"appendToPrompt": "v1 extraction", "modelId": "chat-model"},
+            "consolidation": {"appendToPrompt": "v1 consolidation", "modelId": "chat-model"}}}}}]})["memory"]
+    strategy_id = next(s["strategyId"] for s in added["strategies"] if s["name"] == "tunable")
+    updated = control.update_memory(memoryId=memory["id"], memoryStrategies={"modifyMemoryStrategies": [{
+        "memoryStrategyId": strategy_id,
+        "configuration": {"extraction": {"customExtractionConfiguration": {"semanticExtractionOverride": {
+            "appendToPrompt": "v2 extraction", "modelId": "chat-model"}}}}}]})["memory"]
+    cfg = next(s for s in updated["strategies"] if s["strategyId"] == strategy_id)["configuration"]
+    assert cfg["type"] == "SEMANTIC_OVERRIDE"
+    assert cfg["extraction"]["customExtractionConfiguration"]["semanticExtractionOverride"]["appendToPrompt"] == "v2 extraction"
+    assert cfg["consolidation"]["customConsolidationConfiguration"]["semanticConsolidationOverride"]["appendToPrompt"] == "v1 consolidation"
+    # a built-in episodic strategy: change where reflection insights go
+    episodic = control.update_memory(memoryId=memory["id"], memoryStrategies={"addMemoryStrategies": [{"episodicMemoryStrategy": {
+        "name": "episodes", "namespaces": ["/episodes/{actorId}/{sessionId}"]}}]})["memory"]
+    episodic_id = next(s["strategyId"] for s in episodic["strategies"] if s["name"] == "episodes")
+    moved = control.update_memory(memoryId=memory["id"], memoryStrategies={"modifyMemoryStrategies": [{
+        "memoryStrategyId": episodic_id,
+        "configuration": {"reflection": {"episodicReflectionConfiguration": {"namespaces": ["/insights/{actorId}"]}}}}]})["memory"]
+    reflection = next(s for s in moved["strategies"] if s["strategyId"] == episodic_id)["configuration"]["reflection"]
+    assert reflection["episodicReflectionConfiguration"]["namespaces"] == ["/insights/{actorId}"]
+    # selfManagedConfiguration cannot turn an override strategy into a self-managed one
+    with pytest.raises(ClientError) as err:
+        control.update_memory(memoryId=memory["id"], memoryStrategies={"modifyMemoryStrategies": [{
+            "memoryStrategyId": strategy_id, "configuration": {"selfManagedConfiguration": {"historicalContextWindowSize": 5}}}]})
+    assert err.value.response["Error"]["Code"] == "ValidationException"
+    # ... nor a built-in strategy
+    with pytest.raises(ClientError) as err:
+        control.update_memory(memoryId=memory["id"], memoryStrategies={"modifyMemoryStrategies": [{
+            "memoryStrategyId": episodic_id, "configuration": {"selfManagedConfiguration": {"historicalContextWindowSize": 5}}}]})
+    assert err.value.response["Error"]["Code"] == "ValidationException"
+    # a self-managed custom strategy takes selfManagedConfiguration (stored only)
+    own = control.update_memory(memoryId=memory["id"], memoryStrategies={"addMemoryStrategies": [{"customMemoryStrategy": {
+        "name": "own", "configuration": {"selfManagedConfiguration": {
+            "invocationConfiguration": {"topicArn": "example-topic", "payloadDeliveryBucketName": "example-bucket"}}}}}]})["memory"]
+    own_id = next(s["strategyId"] for s in own["strategies"] if s["name"] == "own")
+    tuned = control.update_memory(memoryId=memory["id"], memoryStrategies={"modifyMemoryStrategies": [{
+        "memoryStrategyId": own_id, "configuration": {"selfManagedConfiguration": {"historicalContextWindowSize": 5}}}]})["memory"]
+    own_cfg = next(s for s in tuned["strategies"] if s["strategyId"] == own_id)["configuration"]
+    assert own_cfg["type"] == "SELF_MANAGED" and own_cfg["selfManagedConfiguration"]["historicalContextWindowSize"] == 5
 
 
 def test_create_or_get_memory_returns_existing(client):

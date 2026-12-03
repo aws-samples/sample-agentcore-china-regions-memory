@@ -5,17 +5,17 @@ Region and credentials:
                        Deliberately not AWS_REGION, which tools often set for their own purposes.
     AWS_PROFILE        optional; unset on an EC2 host / container to use its role.
 
-China regions additionally need (see docs/guidance.html):
+China regions additionally need (see docs/guidance-en.html):
     pip install <repo>/sdk (agentcore-cn, not on PyPI)  and  AGENTCORE_CN_MEMORY_ENDPOINT=<MemoryEndpoint>   (Memory calls -> self-hosted service)
 
 Model (China regions have no Bedrock):
     MODEL_PROVIDER     bedrock (default) | openai
     MODEL_ID           default us.anthropic.claude-sonnet-5-5
     bedrock:  BEDROCK_REGION (default us-east-1 in China, DEMO_REGION elsewhere). Credentials always come from the
-              default chain (profile / instance role); no keys are passed in code. From a China region, global Bedrock
-              is only reachable with a short-term Bedrock API key in AWS_BEARER_TOKEN_BEDROCK (boto3 picks it up).
+              default chain (profile / instance role); no keys are passed in code. Use it in global Regions only;
+              in the China Regions use openai.
     openai:   MODEL_BASE_URL + MODEL_API_KEY (or LLM_API_KEY in the Secrets Manager secret MODEL_SECRET_NAME);
-              the usual choice in China regions (e.g. DeepSeek / Qwen)
+              the choice in the China Regions (any OpenAI-compatible service)
 """
 
 import json

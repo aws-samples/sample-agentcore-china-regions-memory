@@ -1,0 +1,1080 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory · Deployment guide · AgentCore for the AWS China Regions</title>
+<style>
+  :root {
+    --fg: #0f172a; --muted: #5b6475; --bg: #f7f8fb; --card: #ffffff; --border: #e3e7ef;
+    --accent: #2563eb; --accent-2: #7c3aed; --accent-bg: #eef3ff;
+    --aws: #ff9900; --aws-bg: #fff6e8; --ok: #15803d; --ok-bg: #ecfdf3; --warn: #a16207; --warn-bg: #fffbeb;
+    --code-bg: #0b1220; --code-head: #121a2b; --code-fg: #dbe4f0;
+    --shadow: 0 1px 2px rgba(15,23,42,.04), 0 4px 16px rgba(15,23,42,.06);
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: auto; scroll-padding-top: 24px; }
+  body { margin: 0; font: 15.5px/1.75 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; color: var(--fg); background: var(--bg); -webkit-font-smoothing: antialiased; }
+  #progress { position: fixed; top: 0; left: 0; height: 3px; width: 0; z-index: 50; background: linear-gradient(90deg, var(--accent), var(--accent-2), var(--aws)); }
+
+  /* ---------- hero ---------- */
+  .hero { position: relative; overflow: hidden; color: #fff; padding: 56px 0 64px;
+          background: radial-gradient(1200px 400px at 85% -10%, rgba(255,153,0,.35), transparent 60%),
+                      radial-gradient(900px 500px at 0% 120%, rgba(124,58,237,.45), transparent 60%),
+                      linear-gradient(135deg, #0b1220 0%, #13213f 55%, #1d2b5c 100%); }
+  .hero::after { content: ""; position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,.07) 1px, transparent 1px); background-size: 22px 22px; pointer-events: none; }
+  .hero-inner { position: relative; z-index: 1; max-width: 1240px; margin: 0 auto; padding: 0 40px; }
+  .eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; letter-spacing: .04em; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.18); }
+  .eyebrow i { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 4px rgba(34,197,94,.25); }
+  .hero h1 { font-size: 40px; line-height: 1.2; margin: 18px 0 10px; letter-spacing: -.01em; }
+  .hero h1 .grad { background: linear-gradient(90deg, #93c5fd, #c4b5fd 50%, #fdba74); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero .lead { color: #c7d2e5; font-size: 17px; max-width: 760px; margin: 0; }
+  .badges { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .badges span { font-size: 12.5px; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); color: #e2e8f0; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 32px; }
+  .stat { padding: 16px 18px; border-radius: 12px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); backdrop-filter: blur(6px); }
+  .stat b { display: block; font-size: 24px; line-height: 1.2; }
+  .stat span { font-size: 13px; color: #b8c4d9; }
+  .quick { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 22px; }
+  .quick a { color: #fff; text-decoration: none; font-size: 14px; padding: 8px 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.06); transition: .15s; }
+  .quick a.primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; }
+  .quick a:hover { transform: translateY(-1px); background-color: rgba(255,255,255,.14); }
+
+  /* ---------- layout ---------- */
+  .layout { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 36px; padding: 0 40px; }
+  nav { position: sticky; top: 20px; align-self: start; max-height: calc(100vh - 40px); overflow-y: auto; margin-top: -28px; padding: 18px 12px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+  nav .brand { display: block; padding: 2px 10px 12px; margin-bottom: 8px; border-bottom: 1px solid var(--border); color: var(--fg); text-decoration: none; }
+  nav .brand b { display: block; font-size: 16px; line-height: 1.4; }
+  nav .brand span { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+  nav a { display: block; padding: 5px 10px; color: var(--muted); text-decoration: none; border-radius: 8px; font-size: 14px; border-left: 2px solid transparent; transition: .12s; }
+  nav a:hover { color: var(--accent); background: var(--accent-bg); }
+  nav a.active { color: var(--accent); background: var(--accent-bg); border-left-color: var(--accent); font-weight: 600; }
+  nav a.sub { padding-left: 24px; font-size: 13px; }
+  main { min-width: 0; padding: 28px 0 120px; }
+
+  /* ---------- sections ---------- */
+  h2 { display: flex; align-items: center; gap: 12px; font-size: 23px; margin: 52px 0 16px; letter-spacing: -.01em; }
+  h2 .num { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; font-size: 15px; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 4px 12px rgba(37,99,235,.25); flex: none; }
+  main > h2:first-child { margin-top: 8px; }
+  h3 { font-size: 17.5px; margin: 30px 0 10px; }
+  h3::before { content: ""; display: inline-block; width: 4px; height: 16px; margin-right: 10px; vertical-align: -2px; border-radius: 2px; background: var(--aws); }
+  a { color: var(--accent); }
+  ul { padding-left: 22px; }
+  li { margin: 3px 0; }
+  code { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  :not(pre) > code { background: #eef1f6; border: 1px solid var(--border); padding: 1px 6px; border-radius: 6px; color: #1e3a8a; }
+
+  /* ---------- code blocks ---------- */
+  .codeblock { position: relative; margin: 12px 0 18px; border-radius: 12px; overflow: hidden; background: var(--code-bg); box-shadow: var(--shadow); border: 1px solid #1c2740; }
+  .codehead { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--code-head); border-bottom: 1px solid #1c2740; }
+  .codehead .dots { display: flex; gap: 6px; }
+  .codehead .dots i { width: 10px; height: 10px; border-radius: 50%; background: #ff5f57; }
+  .codehead .dots i:nth-child(2) { background: #febc2e; } .codehead .dots i:nth-child(3) { background: #28c840; }
+  .codehead .lang { margin-left: 6px; font: 600 11.5px ui-monospace, Menlo, monospace; letter-spacing: .06em; text-transform: uppercase; color: #8a9bb8; }
+  .copy { margin-left: auto; font-size: 12px; padding: 3px 12px; border: 1px solid #2a3858; background: #17223a; color: #c9d4e6; border-radius: 7px; cursor: pointer; transition: .12s; }
+  .copy:hover { background: #20304f; color: #fff; } .copy.done { color: #4ade80; border-color: #166534; }
+  pre { margin: 0; color: var(--code-fg); padding: 14px 18px; overflow-x: auto; line-height: 1.6; font-size: 13px; }
+  .tok-c { color: #6b7d99; font-style: italic; } .tok-s { color: #a5e3a1; } .tok-k { color: #c4a2ff; }
+  .tok-a { color: #ffcf70; } .tok-n { color: #f9a87a; } .tok-v { color: #7dd3fc; } .tok-f { color: #93c5fd; } .tok-t { color: #f28b9b; }
+
+  /* ---------- tables, callouts ---------- */
+  table { border-collapse: separate; border-spacing: 0; width: 100%; margin: 12px 0 18px; font-size: 14px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); }
+  th, td { padding: 10px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+  tr:last-child td { border-bottom: none; }
+  th { background: #f1f4f9; font-weight: 600; color: #334155; font-size: 13px; }
+  tr:hover td { background: #fafbfe; }
+  .callout { position: relative; padding: 14px 18px 14px 52px; border-radius: 12px; margin: 16px 0; border: 1px solid var(--border); background: var(--card); box-shadow: var(--shadow); }
+  .callout::before { content: "i"; position: absolute; left: 16px; top: 15px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 700 13px Georgia, serif; color: #fff; background: var(--muted); }
+  .callout.tip { border-color: #c7d7fe; background: linear-gradient(180deg, #f5f8ff, #fff); } .callout.tip::before { background: var(--accent); }
+  .callout.warn { border-color: #fde68a; background: var(--warn-bg); } .callout.warn::before { content: "!"; background: var(--warn); }
+  .callout b:first-child { display: block; margin-bottom: 4px; }
+  .callout + .codeblock { margin-top: -6px; }
+
+  /* ---------- steps ---------- */
+  .steps { counter-reset: step; list-style: none; padding-left: 0; margin: 16px 0; }
+  .steps > li { counter-increment: step; position: relative; padding: 0 0 18px 48px; margin: 0; }
+  .steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px; color: var(--accent); background: var(--accent-bg); border: 2px solid #c7d7fe; }
+  .steps > li::after { content: ""; position: absolute; left: 15px; top: 34px; bottom: 4px; width: 2px; background: linear-gradient(#c7d7fe, transparent); }
+  .steps > li:last-child::after { display: none; }
+
+  /* ---------- details ---------- */
+  details { margin: 10px 0; border: 1px solid var(--border); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); overflow: hidden; }
+  details summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; padding: 10px 14px; font: 13px ui-monospace, Menlo, monospace; color: #334155; }
+  details summary::-webkit-details-marker { display: none; }
+  details summary::before { content: "▸"; color: var(--accent); transition: transform .15s; }
+  details[open] summary::before { transform: rotate(90deg); }
+  details summary::after { content: "展开"; margin-left: auto; font: 12px -apple-system, sans-serif; color: var(--accent); }
+  details[open] summary::after { content: "收起"; }
+  html:lang(en) details summary::after { content: "Expand"; }
+  html:lang(en) details[open] summary::after { content: "Collapse"; }
+  details summary:hover { background: #f8faff; }
+  details .codeblock { margin: 0 12px 12px; }
+
+  /* ---------- architecture ---------- */
+  .arch { margin: 18px 0; padding: 22px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow); }
+  .layer { position: relative; border-radius: 12px; padding: 14px 16px 16px; }
+  .layer > .tag { display: inline-block; font-size: 11.5px; font-weight: 700; letter-spacing: .05em; padding: 2px 10px; border-radius: 999px; margin-bottom: 10px; }
+  .layer.client { background: #f8fafc; border: 1px dashed #cbd5e1; } .layer.client .tag { background: #e2e8f0; color: #334155; }
+  .layer.aws { background: var(--aws-bg); border: 1px solid #ffd59a; } .layer.aws .tag { background: var(--aws); color: #fff; }
+  .layer.app { background: #fff; border: 1px solid #c7d7fe; box-shadow: inset 0 0 0 4px #f3f6ff; } .layer.app .tag { background: var(--accent); color: #fff; }
+  .layer .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+  .layer.app .row { grid-template-columns: repeat(4, 1fr); }
+  @media (max-width: 1100px) { .layer.app .row { grid-template-columns: repeat(2, 1fr); } }
+  .box { border-radius: 10px; padding: 10px 14px; background: #fff; border: 1px solid var(--border); }
+  .box h4 { margin: 0 0 2px; font-size: 14px; } .box p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.6; }
+  .flow { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 8px 0; font-size: 12.5px; color: var(--muted); }
+  .flow::before { content: ""; width: 2px; height: 22px; background: linear-gradient(var(--accent), var(--accent-2)); border-radius: 2px; }
+  .flow span { padding: 2px 10px; border-radius: 999px; background: var(--accent-bg); color: var(--accent); }
+
+  /* ---------- chat transcript ---------- */
+  .chatwin { margin: 14px 0; border-radius: var(--radius); border: 1px solid var(--border); background: var(--card); box-shadow: var(--shadow); overflow: hidden; }
+  .chatwin .bar { padding: 10px 16px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--border); background: #fafbfe; display: flex; gap: 8px; align-items: center; }
+  .chatwin .bar i { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; }
+  .chatwin .body { padding: 16px; display: grid; gap: 12px; background: linear-gradient(180deg, #fbfcff, #fff); }
+  .msg { max-width: 82%; padding: 10px 14px; border-radius: 14px; font-size: 14px; line-height: 1.65; }
+  .msg.user { justify-self: end; background: linear-gradient(135deg, var(--accent), #4f46e5); color: #fff; border-bottom-right-radius: 4px; }
+  .msg.agent { justify-self: start; background: #f1f5f9; border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+  .toolcall { justify-self: start; font: 12px ui-monospace, Menlo, monospace; color: var(--warn); background: var(--warn-bg); border: 1px dashed #fcd34d; padding: 4px 10px; border-radius: 8px; }
+  .toolcall.ctx { color: var(--ok); background: var(--ok-bg); border-color: #86efac; }
+
+  /* ---------- misc ---------- */
+  #top { position: fixed; right: 24px; bottom: 24px; width: 42px; height: 42px; border-radius: 50%; border: none; cursor: pointer; color: #fff; font-size: 18px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 6px 18px rgba(37,99,235,.35); opacity: 0; pointer-events: none; transition: .2s; }
+  #top.show { opacity: 1; pointer-events: auto; }
+  footer { margin-top: 60px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
+  @media (max-width: 980px) {
+    .layout { grid-template-columns: 1fr; padding: 0 20px; } nav { position: static; margin-top: 20px; max-height: none; }
+    .hero-inner { padding: 0 20px; } .hero h1 { font-size: 30px; } .stats { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media print { nav, #top, #progress, .copy { display: none; } .layout { display: block; } details { break-inside: avoid; } }
+  .archsvg { padding: 14px; } .archsvg svg { display: block; width: 100%; height: auto; }
+  .cards2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 14px 0 18px; }
+  .cardx { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; background: var(--card); box-shadow: var(--shadow); }
+  .cardx h4 { margin: 0 0 6px; font-size: 15.5px; } .cardx p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.65; }
+  .cardx.orange { border-color: #fed7aa; background: linear-gradient(180deg, #fff7ec, #fff); }
+  .cardx.purple { border-color: #ddd6fe; background: linear-gradient(180deg, #f5f3ff, #fff); }
+  .cardx.blue { border-color: #c7d7fe; background: linear-gradient(180deg, #f5f8ff, #fff); }
+  .cardx.green { border-color: #bbf7d0; background: linear-gradient(180deg, #f0fdf4, #fff); }
+  .pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 9px; border-radius: 999px; background: #eef1f6; color: #475569; margin-left: 6px; vertical-align: 1px; }
+  .pill.blue { background: var(--accent-bg); color: var(--accent); } .pill.ok { background: var(--ok-bg); color: var(--ok); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); } .pill.bad { background: #fef2f2; color: #b91c1c; }
+  @media (max-width: 980px) { .cards2 { grid-template-columns: 1fr; } }
+
+/* ---------- sidebar: tinted panel, chapter / section hierarchy ---------- */
+nav { background: #f1f4f9; border-color: #dfe5ee; }
+nav .brand { border-bottom-color: #dfe5ee; }
+nav a:hover, nav a.active { background: #ffffff; }
+nav a.chap { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--fg); font-weight: 600; font-size: 14px; }
+nav a.chap i { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; font: 700 11.5px/1 -apple-system, sans-serif; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+nav a.chap.active { color: var(--accent); }
+nav a.sub { margin-left: 19px; padding-left: 12px; border-left: 2px solid #d5dce8; border-radius: 0 8px 8px 0; font-size: 13px; color: var(--muted); }
+nav a.sub.active { border-left-color: var(--accent); color: var(--accent); }
+
+/* ---------- additions for the generated module docs ---------- */
+.callout.ok { border-color: #bbf7d0; background: var(--ok-bg); } .callout.ok::before { content: "✓"; background: var(--ok); }
+.callout.bad { border-color: #fecaca; background: #fef2f2; } .callout.bad::before { content: "!"; background: #b91c1c; }
+.callout.console { border-color: #ddd6fe; background: linear-gradient(180deg, #f5f3ff, #fff); } .callout.console::before { content: "▣"; background: var(--accent-2); }
+.callout > p:last-child { margin-bottom: 0; } .callout > p:first-of-type { margin-top: 0; }
+.callout pre { border-radius: 10px; }
+figure.diagram { margin: 18px 0; padding: 18px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow); overflow-x: auto; }
+figure.diagram svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+figure.diagram figcaption { text-align: center; color: var(--muted); font-size: 13px; margin-top: 8px; }
+td code, th code { white-space: nowrap; }
+.table-wrap { overflow-x: auto; }
+nav .modules { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 6px 10px; margin-bottom: 8px; border-bottom: 1px solid var(--border); }
+nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; border-left-width: 1px; }
+.quick a.on { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; }
+.quick a.lang { margin-left: auto; }
+</style>
+</head>
+<body>
+<div id="progress"></div>
+<header class="hero">
+  <div class="hero-inner">
+    <span class="eyebrow"><i></i>MODULE · MEMORY</span>
+    <h1>Memory · Deployment guide</h1>
+    <p class="lead">For customer implementation engineers. Use CDK to deploy the self-hosted Memory service (private API Gateway + internal NLB + Fargate api / worker + Aurora PostgreSQL/pgvector) in an AWS China Regions account, connect it to an OpenAI-compatible model endpoint, verify it inside the VPC, and then run the acceptance check against five criteria with the customer service agent.</p>
+    <div class="badges"><span>Tested in cn-northwest-1</span><span>CDK (TypeScript)</span><span>OpenAI-compatible model endpoint</span><span>Runtime VPC mode</span></div>
+    <div class="quick"><a class="" href="design-en.html">Design</a><a class="on" href="deploy-en.html">Deployment guide</a><a class="" href="guidance-en.html">Developer guide</a><a class="lang" href="deploy-zh.html">中文</a></div>
+  </div>
+</header>
+<div class="layout">
+<nav>
+  <div class="brand"><b>Memory · Deployment guide</b><span>AgentCore for the AWS China Regions</span></div>
+
+<a class="chap" href="#quick"><i>1</i>Quick deployment</a>
+<a class="sub" href="#prerequisites">1.1 Prerequisites</a>
+<a class="sub" href="#steps">1.2 Steps</a>
+<a class="chap" href="#transport"><i>2</i>Encryption in transit</a>
+<a class="chap" href="#params"><i>3</i>Parameters</a>
+<a class="chap" href="#model"><i>4</i>Model endpoint</a>
+<a class="chap" href="#vpc"><i>5</i>VPC and networking</a>
+<a class="chap" href="#allowlist"><i>6</i>Caller authorization</a>
+<a class="chap" href="#runtime"><i>7</i>Runtime integration requirements</a>
+<a class="chap" href="#local"><i>8</i>Call the Memory API from your local machine (optional)</a>
+<a class="chap" href="#acceptance"><i>9</i>Acceptance check</a>
+<a class="chap" href="#ops"><i>10</i>Operations and troubleshooting</a>
+<a class="sub" href="#logs">10.1 Logs</a>
+<a class="sub" href="#faq">10.2 FAQ</a>
+<a class="chap" href="#upgrade"><i>11</i>Update images and models</a>
+<a class="chap" href="#cleanup"><i>12</i>Clean up</a>
+<a class="chap" href="#cost"><i>13</i>Cost breakdown</a>
+</nav>
+<main>
+<div class="callout warn"><b>Disclaimer</b>
+<p>This document and the accompanying code are samples for demonstration and learning purposes, not a production-ready solution. They should not be used directly in production environments or with real data without review, testing and hardening. Practices in this document that refer to "production environments" are hardening suggestions; evaluate whether they apply against your own security, compliance, availability and cost requirements. The AWS resources the sample creates (Aurora, ECS Fargate, API Gateway, NLB, VPC endpoints, NAT gateways and so on) are billed while they exist. Security responsibilities are shared as described in the <a href="https://aws.amazon.com/compliance/shared-responsibility-model/">AWS Shared Responsibility Model</a>.</p>
+</div>
+<p>For a first deployment, you only need the <a href="#quick">Quick deployment</a> section; the sections after it are reference material on parameters, verification, troubleshooting and so on. For the architecture and limitations, see the <a href="design-en.html">Design</a> document; for how to connect an agent, see the <a href="guidance-en.html">Developer guide</a>.</p>
+<p>Replace the <code>&lt;placeholders&gt;</code> in commands with your own values: <code>&lt;cn-profile&gt;</code> is an AWS China Regions profile with deployment permissions, <code>&lt;account-id&gt;</code> is the AWS China Regions account, and <code>&lt;MemoryEndpoint&gt;</code>, <code>&lt;MemoryApiArn&gt;</code> and <code>&lt;AcceptanceHostId&gt;</code> are deployment outputs. The examples use cn-northwest-1 (Ningxia, tested); cn-north-1 (Beijing) uses the same templates and commands, but the current version has not been tested in that Region.</p>
+<p>After deployment, the account contains the following resources (three CDK stacks, plus the agent's own Runtime):</p>
+<figure class="diagram" markdown="0">
+<svg viewBox="0 0 1000 330" xmlns="http://www.w3.org/2000/svg" font-family="Amazon Ember, Helvetica, Arial, sans-serif" font-size="13">
+<defs>
+<marker id="da" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#64748b"/></marker>
+<marker id="dao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#ff9900"/></marker>
+</defs>
+<rect x="10" y="10" width="980" height="310" rx="14" fill="none" stroke="#cbd5e1" stroke-dasharray="6 4"/>
+<text x="26" y="32" fill="#5b6778" font-weight="600">Customer account (AWS China Regions) · CDK stacks: agentcore-cn-build / agentcore-cn-foundation / agentcore-cn-memory</text>
+<rect x="30" y="50" width="200" height="110" rx="10" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
+<text x="130" y="74" text-anchor="middle" font-weight="700">agentcore-cn-build</text>
+<text x="130" y="96" text-anchor="middle" font-size="12">Source bucket + CodeBuild</text>
+<text x="130" y="114" text-anchor="middle" font-size="12">(x86 / ARM64)</text>
+<text x="130" y="134" text-anchor="middle" font-size="12">ECR &lt;prefix&gt;/&lt;component&gt;</text>
+<rect x="260" y="50" width="710" height="250" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-dasharray="5 4"/>
+<text x="276" y="72" fill="#5b6778" font-weight="600">VPC (created by foundation, or reused with -c vpcId) · private subnets</text>
+<rect x="280" y="90" width="170" height="90" rx="10" fill="#eef2f7" stroke="#232f3e" stroke-width="1.5"/>
+<text x="365" y="116" text-anchor="middle" font-weight="700">AgentCore Runtime</text>
+<text x="365" y="136" text-anchor="middle" font-size="12">VPC network mode</text>
+<text x="365" y="154" text-anchor="middle" font-size="12">agent + agentcore-cn</text>
+<rect x="476" y="96" width="150" height="80" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+<text x="551" y="118" text-anchor="middle" font-weight="700">API Gateway</text>
+<text x="551" y="136" text-anchor="middle" font-size="11">Private, IAM · HTTPS :443</text>
+<text x="551" y="153" text-anchor="middle" font-size="11" fill="#5b6778">via execute-api endpoint</text>
+<text x="551" y="168" text-anchor="middle" font-size="11" fill="#5b6778">→ VPC link → internal NLB</text>
+<rect x="650" y="86" width="150" height="44" rx="8" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
+<text x="725" y="113" text-anchor="middle" font-weight="600">api (Fargate)</text>
+<rect x="650" y="142" width="150" height="44" rx="8" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
+<text x="725" y="169" text-anchor="middle" font-weight="600">worker (Fargate)</text>
+<rect x="620" y="216" width="210" height="62" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+<text x="725" y="242" text-anchor="middle" font-weight="700">Aurora PostgreSQL 17</text>
+<text x="725" y="262" text-anchor="middle" font-size="12">Serverless v2 · pgvector</text>
+<rect x="280" y="216" width="170" height="62" rx="10" fill="#ffffff" stroke="#64748b" stroke-dasharray="5 3"/>
+<text x="365" y="242" text-anchor="middle" font-weight="600" font-size="12">Acceptance host (optional)</text>
+<text x="365" y="262" text-anchor="middle" font-size="12">t4g.small · SSM only</text>
+<rect x="840" y="110" width="120" height="76" rx="10" fill="#ffffff" stroke="#64748b" stroke-dasharray="5 3"/>
+<text x="900" y="136" text-anchor="middle" font-weight="700">Model endpoint</text>
+<text x="900" y="156" text-anchor="middle" font-size="12">OpenAI-compatible</text>
+<text x="900" y="174" text-anchor="middle" font-size="12">chat + embedding</text>
+<path d="M450,135 L474,135" stroke="#ff9900" stroke-width="2" marker-end="url(#dao)"/>
+<path d="M626,125 L648,110" stroke="#64748b" stroke-width="1.5" marker-end="url(#da)"/>
+<path d="M725,186 L725,214" stroke="#64748b" stroke-width="1.5" marker-end="url(#da)"/>
+<path d="M800,164 L838,150" stroke="#64748b" stroke-width="1.5" marker-end="url(#da)"/>
+<path d="M450,247 C500,247 520,210 540,178" fill="none" stroke="#64748b" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#da)"/>
+<path d="M230,105 C250,105 250,60 300,60 L640,60 C660,60 680,70 700,84" fill="none" stroke="#64748b" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#da)"/>
+<text x="430" y="47" font-size="11" fill="#5b6778">Images (imageTag)</text>
+</svg>
+<figcaption>Deployment scope. Orange = provided by this solution; dark blue = native AgentCore in the AWS China Regions; green = AWS managed services; gray dashed = customer-provided or optional components</figcaption>
+</figure>
+
+<h2 id="quick"><span class="num">1</span>Quick deployment</h2>
+<h3 id="prerequisites">Prerequisites</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Requirement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Code</td>
+<td>This repository, <strong>as a git repository</strong> (<code>git clone</code>, or an archive that includes the <code>.git</code> directory). The build script packages the source with <code>git ls-files</code> and fails without <code>.git</code></td>
+</tr>
+<tr>
+<td>Account</td>
+<td>An AWS China Regions account; the profile has permissions for CloudFormation, IAM, EC2 (including VPC endpoints), ECS, RDS, ECR, CodeBuild, Elastic Load Balancing, API Gateway, S3, KMS, CloudWatch Logs, Secrets Manager and SSM</td>
+</tr>
+<tr>
+<td>Local tools</td>
+<td>Node.js, AWS CLI v2, git, zip, Session Manager plugin (<code>session-manager-plugin</code>). <strong>Docker is not required</strong>: the images are built by CodeBuild in the Region</td>
+</tr>
+<tr>
+<td>Model endpoint</td>
+<td>An OpenAI-compatible endpoint that serves two models, chat and embedding, and <strong>is reachable from the VPC private subnets</strong> (see <a href="#model">Model endpoint</a>)</td>
+</tr>
+</tbody>
+</table></div>
+<div class="callout warn"><b>Confirm the Region first</b>
+<p>Many development tools set <code>AWS_REGION</code> in the shell, and both CDK and boto3 read it first. Before you start, run <code>env | grep '^AWS_'</code> to check. All AWS CLI commands below pass <code>--region</code> explicitly, and the CDK and script commands are explicitly prefixed with <code>AWS_REGION=cn-northwest-1</code>.</p>
+</div>
+<h3 id="steps">Steps</h3>
+<p><strong>1. Install dependencies and bootstrap CDK</strong> (only once per account / Region)</p>
+<p>If the account already has a CDK bootstrap stack, this step upgrades it to the version of the current CDK. Check it first with <code>aws cloudformation describe-stacks --stack-name CDKToolkit --region cn-northwest-1 --query "Stacks[0].Outputs"</code>; if other teams use it, confirm with them first. To tell whether it is already up to date, compare <code>BootstrapVersion</code> in the output with the version of the current CDK template (in the <code>infra</code> directory, run <code>npx cdk bootstrap --show-template | grep -A3 "^  BootstrapVersion:" | grep Value</code>); if they are the same, skip this step.</p>
+<div class="codeblock"><pre><code class="language-bash">cd infra &amp;&amp; npm ci
+AWS_REGION=cn-northwest-1 npx cdk bootstrap aws://&lt;account-id&gt;/cn-northwest-1 --profile &lt;cn-profile&gt;
+</code></pre></div>
+<p><strong>2. Store the model API key in Secrets Manager</strong></p>
+<p>The JSON keys must be <code>LLM_API_KEY</code> and <code>EMBEDDING_API_KEY</code>. If chat and embedding use the same key, set both keys to the same value; if either key is missing, the service does not start:</p>
+<div class="codeblock"><pre><code class="language-bash"># model.json: {&quot;LLM_API_KEY&quot;:&quot;&lt;llm-key&gt;&quot;,&quot;EMBEDDING_API_KEY&quot;:&quot;&lt;embedding-key&gt;&quot;}
+aws secretsmanager create-secret --name agentcore-cn/model \
+  --secret-string file://model.json --region cn-northwest-1 --profile &lt;cn-profile&gt;
+rm model.json
+</code></pre></div>
+<p><strong>3. Deploy the build stack and build the images</strong></p>
+<div class="codeblock"><pre><code class="language-bash">AWS_REGION=cn-northwest-1 npx cdk deploy agentcore-cn-build -c enableMemory=false --profile &lt;cn-profile&gt;   # build stack only; see the note below
+cd ..
+AWS_PROFILE=&lt;cn-profile&gt; AWS_REGION=cn-northwest-1 scripts/build-images.sh v1
+</code></pre></div>
+<p><code>-c enableMemory=false</code> is needed only for this step: when CDK deploys a single stack, it still synthesizes the whole app, and the memory stack requires <code>memoryAllowedPrincipals</code> (which is provided only in step 4), so without this flag synth fails. The script builds the Memory service image and the customer service agent image used for the acceptance check; it succeeds only when every build is <code>SUCCEEDED</code>, and on failure it prints the end of the CodeBuild log. From now on, use a new tag for every build (<code>v2</code>, <code>v3</code>, ...); for the reason, see <a href="#upgrade">Updates</a>.</p>
+<p><strong>4. Deploy the VPC, Aurora and the Memory service</strong></p>
+<p>Put the parameters in an array, and <strong>pass the same array to every later <code>cdk deploy</code></strong> (any parameter you leave out reverts to its default):</p>
+<div class="codeblock"><pre><code class="language-bash">cd infra
+CTX=(
+  -c imageTag=v1
+  -c llmProvider=openai -c llmBaseUrl=&lt;model-endpoint&gt; -c llmModel=&lt;chat-model&gt;
+  -c embeddingProvider=openai -c embeddingModel=&lt;embedding-model&gt; -c embeddingDims=&lt;dims&gt;
+  -c memoryAllowedPrincipals=arn:aws-cn:iam::&lt;account-id&gt;:role/memory-cs-agent-runtime   # required; see Caller authorization
+  -c memoryAcceptanceHost=true
+)
+AWS_REGION=cn-northwest-1 npx cdk deploy agentcore-cn-foundation agentcore-cn-memory \
+  &quot;${CTX[@]}&quot; --profile &lt;cn-profile&gt;
+</code></pre></div>
+<p><code>&lt;model-endpoint&gt;</code> is the OpenAI client's <code>base_url</code> (usually ending in <code>/v1</code>); embedding uses the same endpoint by default. <code>&lt;dims&gt;</code> must match the dimensions that the embedding model actually outputs. For the other parameters, see <a href="#params">Parameters</a>.</p>
+<p><code>cdk deploy</code> lists the IAM permissions and security group rules that it will create and asks whether to continue; to confirm, enter <code>y</code> (in non-interactive environments, add <code>--require-approval never</code>). For production environments, consider reviewing the changes first with <code>npx cdk diff agentcore-cn-foundation agentcore-cn-memory "${CTX[@]}"</code>. The foundation stack (VPC, Aurora) takes about 15–20 minutes, and the memory stack about 10 minutes (API Gateway, VPC endpoint and NLB).</p>
+<p><strong>5. Get the outputs</strong></p>
+<div class="codeblock"><pre><code class="language-bash">aws cloudformation describe-stacks --stack-name agentcore-cn-memory \
+  --query &quot;Stacks[0].Outputs[].[OutputKey,OutputValue]&quot; --output table \
+  --region cn-northwest-1 --profile &lt;cn-profile&gt;
+</code></pre></div>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Output</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>MemoryEndpoint</code></td>
+<td>Memory service URL <code>https://&lt;rest-api-id&gt;-&lt;vpce-id&gt;.execute-api.cn-northwest-1.amazonaws.com.cn/prod</code>; set the agent's <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> to this value. This hostname is reachable only inside the deployment VPC (private API, through the <code>execute-api</code> interface VPC endpoint that this stack creates)</td>
+</tr>
+<tr>
+<td><code>MemoryApiArn</code></td>
+<td><code>arn:aws-cn:execute-api:cn-northwest-1:&lt;account-id&gt;:&lt;rest-api-id&gt;</code>. Allowing <code>execute-api:Invoke</code> on the resource <code>&lt;MemoryApiArn&gt;/prod/*/*</code> in the caller role's identity policy is recommended (required for cross-account callers; see <a href="#allowlist">Caller authorization</a>)</td>
+</tr>
+<tr>
+<td><code>AcceptanceHostId</code></td>
+<td>Instance ID of the acceptance host (when <code>memoryAcceptanceHost=true</code>)</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>6. Verify the service inside the VPC</strong></p>
+<div class="codeblock"><pre><code class="language-bash">aws ssm start-session --target &lt;AcceptanceHostId&gt; --region cn-northwest-1 --profile &lt;cn-profile&gt;
+# Run the following on the host
+curl -s -w '\n%{http_code}\n' -X POST &lt;MemoryEndpoint&gt;/memories/      # 403 {&quot;message&quot;:&quot;Missing Authentication Token&quot;}: API Gateway rejects the unsigned request
+curl -s -o /dev/null -w '%{http_code}\n' &lt;model-endpoint&gt;/models          # 200, 401 or 403: the network path works
+</code></pre></div>
+<p>Then make a signed call with the acceptance host's role. First set up the Python environment on the host as in method B of <a href="guidance-en.html#prepare">Developer guide · Preparation</a> (<code>boto3</code> + <code>./sdk</code>, that is, <code>agentcore-cn</code>), and then run:</p>
+<div class="codeblock"><pre><code class="language-bash">export AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;
+python - &lt;&lt;'EOF'
+import boto3
+c = boto3.client(&quot;bedrock-agentcore-control&quot;, region_name=&quot;cn-northwest-1&quot;)   # the Region must be the API's Region (signing scope)
+print(c.list_memories()[&quot;memories&quot;])                                           # a new deployment returns []
+EOF
+</code></pre></div>
+<p>If all three checks return the expected results, the service is deployed successfully. The 403 for the unsigned request shows that API Gateway IAM authorization is in effect. The list returned by the signed call shows that the host role is in the resource policy and that the request reached the service through API Gateway → NLB (the api log contains a line <code>audit caller=arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/...AcceptanceHostRole... operation=list_memories</code>). Any of 200, 401 or 403 from the model endpoint shows that the network path works (the request without a key is rejected); only a timeout or a connection failure means that the endpoint is unreachable. This check does not verify the key: you can tell whether the API key, the model name and the endpoint's IP allow list are correct only at the first extraction, from the worker log. <code>llm usage</code> means that it works; for <code>extraction job … failed</code>, troubleshoot with the <a href="#ops">FAQ</a>.</p>
+<p>To confirm the key in advance, call the endpoint again on the host with the key; it should return 200. Read the key from the secret into a variable instead of writing it in the command, where it would stay in the shell history:</p>
+<div class="codeblock"><pre><code class="language-bash"># If you used -c modelSecretName, replace agentcore-cn/model with your actual secret name
+KEY=$(aws secretsmanager get-secret-value --secret-id agentcore-cn/model --region cn-northwest-1 \
+  --query SecretString --output text | python3 -c 'import json,sys;print(json.load(sys.stdin)[&quot;LLM_API_KEY&quot;])')
+curl -s -o /dev/null -w '%{http_code}\n' -H &quot;Authorization: Bearer $KEY&quot; &lt;model-endpoint&gt;/models   # 200
+unset KEY
+</code></pre></div>
+<p><strong>7. Connect the agent and run the acceptance check</strong></p>
+<p>The agent's Runtime must meet these requirements: VPC network mode; placed in private subnets of the same VPC; <code>agentcore-cn</code> (<code>sdk/</code>) installed in the image; the environment variable <code>AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;</code> set; and an execution role that is in <code>memoryAllowedPrincipals</code> and has <code>execute-api:Invoke</code> (for the full requirements, see <a href="#runtime">Runtime integration requirements</a>). Then deploy the customer service agent as described in <a href="guidance-en.html#sample">Developer guide · Sample</a>, and complete the <a href="#acceptance">five acceptance checks</a>.</p>
+<p><strong>8. Wrap up</strong></p>
+<ul>
+<li>Delete the acceptance host: in <code>CTX</code>, change it to <code>-c memoryAcceptanceHost=false</code>, and run the <code>cdk deploy</code> from step 4 again.</li>
+<li>Hardening suggestion: review <code>memoryAllowedPrincipals</code> regularly, and keep only the Runtime execution roles and operations roles that are actually in use (see <a href="#allowlist">Caller authorization</a>).</li>
+</ul>
+<h2 id="transport"><span class="num">2</span>Encryption in transit</h2>
+<p>No certificates are needed:</p>
+<ul>
+<li>Caller → API Gateway: HTTPS, with API Gateway's own certificate (<code>*.execute-api.&lt;region&gt;.amazonaws.com.cn</code>), which the SDK trusts by default;</li>
+<li>API Gateway → NLB → api tasks: HTTP on port 8080 inside the VPC. The NLB has no inbound rules and accepts only traffic from the API Gateway VPC link; the task security group allows only the NLB.</li>
+</ul>
+<p>If you also require encryption for this segment inside the VPC, you need to modify the sample yourself (for example, change the NLB to a TLS listener with a certificate); the sample does not implement this.</p>
+<h2 id="params"><span class="num">3</span>Parameters</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>imageTag</code></td>
+<td>Required for quick deployment</td>
+<td>The image tag from step 3; if it is not set, CDK builds the images on your local machine with Docker</td>
+</tr>
+<tr>
+<td><code>llmProvider</code> / <code>llmBaseUrl</code> / <code>llmModel</code></td>
+<td>Yes</td>
+<td><code>openai</code>; the endpoint URL and the chat model name</td>
+</tr>
+<tr>
+<td><code>embeddingProvider</code> / <code>embeddingModel</code> / <code>embeddingDims</code></td>
+<td>Yes</td>
+<td><code>openai</code>; the embedding model name and dimensions. The dimensions cannot be changed after the first start</td>
+</tr>
+<tr>
+<td><code>embeddingBaseUrl</code></td>
+<td>Optional</td>
+<td>Set it when embedding is served by a different endpoint; defaults to <code>llmBaseUrl</code></td>
+</tr>
+<tr>
+<td><code>memoryCollection</code></td>
+<td>Recommended</td>
+<td>Vector table name, default <code>agentcore_memory_records</code>. Consider including the model and the dimensions in the name, such as <code>memory_records_&lt;model&gt;_&lt;dims&gt;</code></td>
+</tr>
+<tr>
+<td><code>modelSecretName</code></td>
+<td>Optional</td>
+<td>The secret name from step 2, default <code>agentcore-cn/model</code></td>
+</tr>
+<tr>
+<td><code>memoryAcceptanceHost</code></td>
+<td>Optional</td>
+<td>When <code>true</code>, creates a t4g.small in a private subnet that you can log in to only through SSM, for verification inside the VPC</td>
+</tr>
+<tr>
+<td><code>vpcId</code> / <code>natGateways</code></td>
+<td>Optional</td>
+<td>Reuse an existing VPC, see <a href="#vpc">VPC</a>; the number of NAT gateways when a new VPC is created, default <code>1</code></td>
+</tr>
+<tr>
+<td><code>baseImagePython</code></td>
+<td>Optional</td>
+<td>Overrides the images' <code>BASE_IMAGE</code> build argument (for example, a base image synced to ECR in the AWS China Regions)</td>
+</tr>
+<tr>
+<td><code>enableMemory</code></td>
+<td>Optional</td>
+<td>Default <code>true</code>; when <code>false</code>, deploys only the build stack and the VPC / ECS cluster (no Aurora and no Memory service)</td>
+</tr>
+<tr>
+<td><code>cpuArchitecture</code></td>
+<td>Optional</td>
+<td><code>ARM64</code> is cheaper; in that case step 3 needs <code>ARCH=ARM64</code></td>
+</tr>
+<tr>
+<td><code>memoryAllowedPrincipals</code></td>
+<td>Required (except in <code>testMode</code>)</td>
+<td>ARNs of the IAM roles allowed to call the Memory API, comma-separated; fails closed. See <a href="#allowlist">Caller authorization</a></td>
+</tr>
+<tr>
+<td><code>pipIndexUrl</code></td>
+<td>Optional</td>
+<td>The PyPI mirror that CodeBuild uses to build the images, default Alibaba Cloud <code>https://mirrors.aliyun.com/pypi/simple/</code> (<code>infra/cdk.json</code>). This is a third-party mirror; you can replace it with another mirror that you trust. The lock files contain the sha256 of every package, and installation verifies them with <code>--require-hashes</code>, so the mirror cannot replace the file contents. Changing it requires redeploying the build stack</td>
+</tr>
+<tr>
+<td><code>prefix</code></td>
+<td>Optional</td>
+<td>Resource name prefix, default <code>agentcore-cn</code>: determines the stack names (<code>&lt;prefix&gt;-build</code> and so on) and the ECR repositories <code>&lt;prefix&gt;/*</code>; with a non-default value, <code>build-images.sh</code> needs <code>PREFIX=&lt;prefix&gt;</code></td>
+</tr>
+<tr>
+<td><code>testMode</code></td>
+<td>Test environments</td>
+<td><code>true</code>: disables deletion protection, deletes data together with the stacks, no Aurora reader, a single api replica. Do not enable it in production</td>
+</tr>
+</tbody>
+</table></div>
+<p>Optional environment variables for <code>build-images.sh</code>: <code>ARCH=ARM64</code> (matching <code>cpuArchitecture</code>), <code>PREFIX</code>, and <code>BASE_IMAGE_PYTHON</code> (when <code>public.ecr.aws</code> is unreachable, point it to a python base image synced to ECR in the AWS China Regions).</p>
+<p><strong>A second deployment in the same account and Region</strong>: add a different <code>-c prefix=&lt;prefix&gt;</code> to every <code>cdk deploy</code> / <code>cdk destroy</code>, and prefix <code>build-images.sh</code> with <code>PREFIX=&lt;prefix&gt;</code>. The two deployments can share the same model secret; to keep them separate, specify <code>-c modelSecretName</code>. The acceptance host's launch template name is already unique per stack (the corresponding CDK feature flag is enabled in <code>cdk.json</code>), so it does not conflict.</p>
+<div class="callout warn"><b>Note for zsh users</b>
+<p>Do not write <code>CTX="-c a=1 -c b=2"</code> and then <code>npx cdk deploy $CTX</code>: by default zsh does not split variables into words, so the whole string becomes a single argument. Use the array form above, <code>"${CTX[@]}"</code> (works in both bash and zsh).</p>
+</div>
+<h2 id="model"><span class="num">4</span>Model endpoint</h2>
+<p>The Memory service uses two models: the <strong>chat</strong> model extracts facts and preferences and generates summaries and episodes; the <strong>embedding</strong> model handles vectorization and retrieval.</p>
+<ul>
+<li>The endpoint must be reachable from the VPC private subnets: a model service in China, a model gateway that the customer runs, or models in the global Regions accessed through a proxy all work. Before you deploy, run <code>curl</code> once from inside the VPC to confirm.</li>
+<li>The chat model must support non-streaming calls and JSON output (<code>response_format=json_object</code>).</li>
+<li><strong>Embedding dimensions are bound to the vector table</strong>: if you later change the embedding model or dimensions, you must also switch to a new <code>memoryCollection</code>, and the old records must be imported again.</li>
+<li>If the endpoint restricts access by source IP, add the egress IP of the NAT that the foundation stack creates to the allow list (after a new VPC is created, look it up with <code>aws ec2 describe-nat-gateways --filter Name=tag:aws:cloudformation:stack-name,Values=agentcore-cn-foundation --query "NatGateways[].NatGatewayAddresses[].PublicIp" --region cn-northwest-1</code>).</li>
+<li>The conversation model that the agent itself uses is configured separately from the Memory service's models; both can use the same endpoint.</li>
+</ul>
+<h2 id="vpc"><span class="num">5</span>VPC and networking</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>How</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>New (default)</td>
+<td>The foundation stack creates a VPC across 2 AZs with 1 NAT</td>
+<td>Simplest</td>
+</tr>
+<tr>
+<td>Reuse</td>
+<td><code>-c vpcId=vpc-xxxx</code></td>
+<td>Must have <strong>private subnets with outbound internet access</strong> (NAT or equivalent egress): the worker needs to reach the model endpoint, and the tasks need to pull images and read the secret. The stack creates a new <code>execute-api</code> interface VPC endpoint in this VPC with <strong>private DNS disabled</strong>, so the existing <code>execute-api</code> endpoints in the VPC and other private API calls are not affected</td>
+</tr>
+</tbody>
+</table></div>
+<p>AgentCore Runtime supports only some Availability Zones: in cn-north-1 only the AZ IDs <code>cnn1-az1</code> and <code>cnn1-az2</code> are supported, and in cn-northwest-1 all three are supported. A new VPC uses the first two Availability Zones, and in testing they landed on supported AZs; when you reuse a VPC, confirm that the private subnets the Runtime will use are in supported AZs (<code>aws ec2 describe-subnets --query "Subnets[].[SubnetId,AvailabilityZoneId]"</code>).</p>
+<p>The Memory service is not exposed to the internet: the private API Gateway is reachable only through this VPC's <code>execute-api</code> interface VPC endpoint (the endpoint security group allows only 443 from the VPC CIDR), and the resource policy denies other sources; the NLB has no inbound rules and accepts only VPC link traffic.</p>
+<h2 id="allowlist"><span class="num">6</span>Caller authorization</h2>
+<p>Authentication and authorization are handled by the private API Gateway (<code>AWS_IAM</code>; for how it works, see <a href="design-en.html#auth">Design · Entry point and authentication</a>): API Gateway verifies the SigV4 signature of the request and then evaluates the two kinds of policies below. No identity policy can get around the two explicit Deny statements in the resource policy; for a same-account role in the list, the resource policy alone allows the call. Consider also giving the role an identity policy for <code>execute-api:Invoke</code> (required for cross-account calls):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Policy</th>
+<th>Content</th>
+<th>Configured by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>API resource policy</td>
+<td>Allow <code>execute-api:Invoke</code>: the request comes from this stack's <code>execute-api</code> endpoint, and <code>aws:PrincipalArn</code> matches any entry in <code>memoryAllowedPrincipals</code>; Deny: not from that endpoint; Deny: <code>aws:PrincipalArn</code> matches no entry in the list (a same-account role is denied even if its identity policy allows the call)</td>
+<td>CDK (<code>memoryAllowedPrincipals</code>)</td>
+</tr>
+<tr>
+<td>Caller identity policy</td>
+<td><code>{"Effect":"Allow","Action":"execute-api:Invoke","Resource":"&lt;MemoryApiArn&gt;/prod/*/*"}</code></td>
+<td>The deployer (Runtime execution roles and so on, see <a href="guidance-en.html#s3">Developer guide · Execution role</a>); for the acceptance host role, CDK adds it automatically</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong><code>memoryAllowedPrincipals</code> is required and fails closed</strong>: API Gateway rejects every caller that is not in the list with 403; for a deployment that is not in <code>testMode</code>, <code>cdk synth</code> fails if it is not passed. The value is a comma-separated list of IAM role ARNs, and you can use the <code>*</code> wildcard:</p>
+<div class="codeblock"><pre><code class="language-text">-c memoryAllowedPrincipals=arn:aws-cn:iam::&lt;account-id&gt;:role/memory-cs-agent-runtime,arn:aws-cn:iam::&lt;account-id&gt;:role/&lt;ops-role&gt;
+</code></pre></div>
+<ul>
+<li>Write the <strong>role</strong> ARN (<code>arn:aws-cn:iam::...:role/&lt;name&gt;</code>), not the <code>assumed-role</code> session ARN: for a session of an assumed role, <code>aws:PrincipalArn</code> is the role ARN.</li>
+<li>The first entry is the Runtime execution role of the customer service agent in the <a href="guidance-en.html#sample">Developer guide</a>; replace it with the name of the Runtime execution role that you actually use. If you have not created the role yet, write the name first; it takes effect once the role is created.</li>
+<li>When the acceptance host is enabled (<code>memoryAcceptanceHost=true</code>), the stack automatically adds the acceptance host's role to the list and grants it <code>execute-api:Invoke</code> on this API; you do not need to add it yourself.</li>
+<li>IAM users can also call the API: add <code>arn:aws-cn:iam::&lt;account-id&gt;:user/&lt;name&gt;</code> to the list and grant that user <code>execute-api:Invoke</code>. Consider using roles instead (temporary credentials from SSO or <code>aws sts assume-role</code>).</li>
+<li>Only with <code>-c testMode=true</code> and the parameter not passed does it fall back to any role in this account (<code>arn:aws-cn:iam::&lt;account-id&gt;:role/*</code>), for one-off tests.</li>
+<li>After you change the list, run <code>cdk deploy</code> again (the API resource policy is updated accordingly).</li>
+</ul>
+<h2 id="runtime"><span class="num">7</span>Runtime integration requirements</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Requirement</th>
+<th>Reason</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Network mode</td>
+<td><strong>VPC</strong></td>
+<td>Memory is a private API that is reachable only through the deployment VPC's <code>execute-api</code> endpoint; a Runtime in PUBLIC mode cannot reach it (see <a href="design-en.html#network">Design · Network access</a>)</td>
+</tr>
+<tr>
+<td>Subnets</td>
+<td>Private subnets of the VPC where Memory is deployed</td>
+<td>Outbound internet access is also needed: pulling images, writing logs, calling models</td>
+</tr>
+<tr>
+<td>Security group</td>
+<td>Outbound TCP 443 to the VPC CIDR allowed (<code>execute-api</code> endpoint; the default allow-all outbound is enough)</td>
+<td>The endpoint security group already allows 443 from the whole VPC CIDR</td>
+</tr>
+<tr>
+<td>Environment variable</td>
+<td><code>AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;</code></td>
+<td>When it is not set, <code>agentcore-cn</code> does nothing</td>
+</tr>
+<tr>
+<td>Image</td>
+<td>ARM64, with <code>agentcore-cn</code> installed</td>
+<td>The Runtime runs only ARM64 images; the routing takes effect at the botocore layer</td>
+</tr>
+<tr>
+<td>Execution role</td>
+<td>ECR pull, CloudWatch Logs, reading the model secret, and <code>execute-api:Invoke</code> (resource <code>&lt;MemoryApiArn&gt;/prod/*/*</code>); the role ARN must be in <code>memoryAllowedPrincipals</code></td>
+<td>The role ARN must be in the list (the resource policy explicitly denies other roles); the identity policy is recommended (see <a href="#allowlist">Caller authorization</a>)</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="local"><span class="num">8</span>Call the Memory API from your local machine (optional)</h2>
+<p>The Memory API is private and reachable only inside the deployment VPC. To run scripts on your local machine, use SSM to forward port 443 of the <code>execute-api</code> endpoint through the acceptance host to your local machine (listening only on 127.0.0.1 locally); SigV4 signatures remain valid through the forwarding. You can also run them directly on the acceptance host (method B in <a href="guidance-en.html#prepare">Developer guide · Preparation</a>).</p>
+<div class="codeblock"><pre><code class="language-bash"># Terminal 1: keep this running. &lt;api-host&gt; is the hostname in &lt;MemoryEndpoint&gt;: &lt;rest-api-id&gt;-&lt;vpce-id&gt;.execute-api.cn-northwest-1.amazonaws.com.cn
+aws ssm start-session --target &lt;AcceptanceHostId&gt; \
+  --document-name AWS-StartPortForwardingSessionToRemoteHost \
+  --parameters '{&quot;host&quot;:[&quot;&lt;api-host&gt;&quot;],&quot;portNumber&quot;:[&quot;443&quot;],&quot;localPortNumber&quot;:[&quot;18443&quot;]}' \
+  --region cn-northwest-1 --profile &lt;cn-profile&gt;
+
+# Terminal 2: add a hosts entry once, so that the hostname in the certificate resolves to the local forwarded port
+echo &quot;127.0.0.1 &lt;api-host&gt;&quot; | sudo tee -a /etc/hosts
+python3 -m venv .venv &amp;&amp; source .venv/bin/activate
+pip install bedrock-agentcore ./sdk
+export AWS_PROFILE=&lt;cn-profile&gt; AGENTCORE_CN_MEMORY_ENDPOINT=https://&lt;api-host&gt;:18443/prod
+python - &lt;&lt;'EOF'
+from bedrock_agentcore.memory import MemoryClient
+c = MemoryClient(region_name=&quot;cn-northwest-1&quot;)
+m = c.create_or_get_memory(name=&quot;deploy_check&quot;, event_expiry_days=7, strategies=[
+    {&quot;semanticMemoryStrategy&quot;: {&quot;name&quot;: &quot;facts&quot;, &quot;namespaces&quot;: [&quot;/users/{actorId}/facts&quot;]}}])
+print(m[&quot;id&quot;], m[&quot;status&quot;])                          # deploy_check-xxxxxxxxxx ACTIVE
+c.delete_memory_and_wait(m[&quot;id&quot;], poll_interval=1)
+EOF
+</code></pre></div>
+<p>The role (or IAM user) of your local credentials must be in <code>memoryAllowedPrincipals</code>; consider also giving it an <code>execute-api:Invoke</code> identity policy (see <a href="#allowlist">Caller authorization</a>). The requests enter the VPC through the acceptance host, so they still meet the endpoint condition of the resource policy.</p>
+<h2 id="acceptance"><span class="num">9</span>Acceptance check</h2>
+<p>Run the acceptance check with the customer service agent from the developer guide (<code>examples/memory-cs-agent</code>). If all five checks pass, the integration is considered successful (this is the verification part of the <a href="guidance-en.html#standard">success criteria</a>):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Criterion</th>
+<th>How to verify</th>
+<th>Pass condition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>①</td>
+<td>Short-term memory</td>
+<td><a href="guidance-en.html#s5">S5</a>: two turns in the same session; in turn 2, ask "帮我看看最近的订单" (English: "Show me my recent orders")</td>
+<td>Does not ask for the customer ID again, and lists the orders directly</td>
+</tr>
+<tr>
+<td>②</td>
+<td>Long-term extraction</td>
+<td><a href="guidance-en.html#s6">S6</a>: list the records by namespace</td>
+<td>facts / preferences / summary all have records</td>
+</tr>
+<tr>
+<td>③</td>
+<td>Long-term recall</td>
+<td><a href="guidance-en.html#s7">S7</a>: in a new session, alice asks "我有个耳机想退款" (English: "I'd like a refund for a pair of headphones")</td>
+<td>Does not ask for the ID, handles ORD-5521 directly, and replies according to her preferences</td>
+</tr>
+<tr>
+<td>④</td>
+<td>Actor isolation</td>
+<td><a href="guidance-en.html#s8">S8</a>: bob asks the same question</td>
+<td>Is asked for the customer ID</td>
+</tr>
+<tr>
+<td>⑤</td>
+<td>Inbound authentication</td>
+<td><a href="guidance-en.html#s4">S4</a>: anonymous <code>curl</code> to the invocations URL</td>
+<td>HTTP 403</td>
+</tr>
+</tbody>
+</table></div>
+<p>If you use IngestData (importing history / CRM data), also check the following as described in <a href="guidance-en.html#api-examples">Developer guide · Common request examples</a>: it returns a <code>sessionId</code>; repeated calls with the same <code>clientToken</code> return the same <code>sessionId</code>; ListActors does not include that actor (the content does not go into short-term memory); records appear under that actor's namespace within 1 minute.</p>
+<h2 id="ops"><span class="num">10</span>Operations and troubleshooting</h2>
+<h3 id="logs">Logs</h3>
+<p>For every call, the api log has one audit line <code>audit caller=&lt;caller ARN&gt; operation=&lt;service method name, such as list_memories&gt; memory=&lt;memory id&gt; status=&lt;HTTP status&gt;</code> (without request headers or request content); you can query it with <code>--filter-pattern '"audit caller="'</code>. <code>caller</code> is the caller that API Gateway passes on after verification (<code>$context.identity.userArn</code>; for an assumed role it looks like <code>arn:aws-cn:sts::&lt;account-id&gt;:assumed-role/&lt;role&gt;/&lt;session&gt;</code>); requests that API Gateway rejects never reach the service and do not appear here. There is also a VPC flow log (a log group in the foundation stack whose name contains <code>FlowLogs</code>, retained for 1 month; not created when you reuse an existing VPC with <code>-c vpcId</code>). API Gateway access logs / execution logs are <strong>not enabled</strong> (they require an account-level API Gateway CloudWatch role, and the sample does not change account-level settings); for the number of rejected requests, see the API Gateway <code>4XXError</code> metric. Access logs of the build stack's source bucket are written to the <code>…-accesslogs…</code> bucket in the same stack.</p>
+<p>The memory stack creates one log group each for api and worker (the names contain <code>apiLogs</code> / <code>workerLogs</code>, retained for 1 month):</p>
+<div class="codeblock"><pre><code class="language-bash">aws logs describe-log-groups --log-group-name-prefix agentcore-cn-memory \
+  --query 'logGroups[].logGroupName' --output text --region cn-northwest-1 --profile &lt;cn-profile&gt;
+
+# Model usage in the worker log, in the form: llm usage model=&lt;chat-model&gt; prompt=1234 completion=210
+aws logs filter-log-events --log-group-name &lt;worker-log-group&gt; --filter-pattern '&quot;llm usage&quot;' \
+  --start-time $(( ($(date +%s) - 3600) * 1000 )) --query 'events[].message' --output text \
+  --region cn-northwest-1 --profile &lt;cn-profile&gt;
+</code></pre></div>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Log</th>
+<th>Location</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>extraction worker started</code></td>
+<td>worker</td>
+<td>The worker has started</td>
+</tr>
+<tr>
+<td><code>llm usage model=… prompt=… completion=…</code></td>
+<td>worker</td>
+<td>Token usage of one model call (prompt / completion token counts) (summary / episodic / reflection; semantic / preference are called by mem0 and do not log this line)</td>
+</tr>
+<tr>
+<td><code>extraction job job-… failed</code> + stack trace</td>
+<td>worker</td>
+<td>Extraction failed, usually because of the model endpoint, the key, the model name or the dimensions; after 3 attempts (<code>WORKER_MAX_ATTEMPTS</code>) the job becomes FAILED</td>
+</tr>
+<tr>
+<td><code>housekeeping deleted N expired events</code></td>
+<td>worker</td>
+<td>Cleanup of expired events is working</td>
+</tr>
+<tr>
+<td><code>strategy … is not executed by this service</code></td>
+<td>worker</td>
+<td>A self-managed strategy is configured (stored only, not executed)</td>
+</tr>
+<tr>
+<td><code>list scan hit MEMORY_LIST_SCAN_LIMIT</code></td>
+<td>api / worker</td>
+<td>Too many records in a single namespace; see <a href="design-en.html#storage">Design · Storage</a></td>
+</tr>
+<tr>
+<td><code>Failed to load spaCy … model</code></td>
+<td>api / worker</td>
+<td>Can be ignored; does not affect vector search</td>
+</tr>
+<tr>
+<td><code>unhandled error</code></td>
+<td>api</td>
+<td>Stack trace of a 500 <code>ServiceException</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Consider setting alarms on API Gateway 5XXError, an NLB healthy target count of 0, and Aurora ACU staying close to the maximum for a long time.</p>
+<p>After you fix the cause, you can rerun failed extraction jobs (in an environment inside the deployment VPC that has <code>agentcore-cn</code> installed and an authorized role, such as the acceptance host):</p>
+<div class="codeblock"><pre><code class="language-python">import boto3
+
+data = boto3.client(&quot;bedrock-agentcore&quot;, region_name=&quot;cn-northwest-1&quot;)
+jobs = data.list_memory_extraction_jobs(memoryId=&quot;&lt;memory-id&gt;&quot;)        # returns only FAILED jobs
+data.start_memory_extraction_job(memoryId=&quot;&lt;memory-id&gt;&quot;, extractionJob={&quot;jobId&quot;: &quot;job-...&quot;})
+</code></pre></div>
+<h3 id="faq">FAQ</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Cause</th>
+<th>Resolution</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>cdk synth</code> / <code>deploy</code> reports an <code>AwsSolutions-…</code> error</td>
+<td>A change to the CDK code triggered a cdk_nag rule (checked on every synth)</td>
+<td>Fix it as the message indicates; for a genuine exception, add <code>NagSuppressions</code> on the resource and state the reason (see "Infrastructure checks" in <a href="design-en.html#security">Design · Security</a>)</td>
+</tr>
+<tr>
+<td>A new image was pushed, but the service did not update / old and new versions run side by side</td>
+<td>The same image tag was reused</td>
+<td>Use a new tag for every build, and pass <code>-c imageTag=&lt;new-tag&gt;</code> to <code>cdk deploy</code></td>
+</tr>
+<tr>
+<td>Resources were created in another Region / the stack cannot be found</td>
+<td><code>AWS_REGION</code> in the shell overrode the profile's Region</td>
+<td>Check with <code>env | grep '^AWS_'</code>; pass <code>--region</code> to the CLI, and prefix CDK / script commands with <code>AWS_REGION=cn-northwest-1</code></td>
+</tr>
+<tr>
+<td><code>scripts/build-images.sh</code> fails, and the log shows <code>No matching distribution found for &lt;package&gt;==&lt;version&gt;</code></td>
+<td>The PyPI mirror in China has not synced yet (the version in the lock file was released very recently). The lock files pin only versions released at least about a week earlier, so the mirror has usually synced them</td>
+<td>Switch to another mirror and redeploy the build stack: <code>AWS_REGION=cn-northwest-1 npx cdk deploy agentcore-cn-build -c enableMemory=false -c pipIndexUrl=https://mirrors.cloud.tencent.com/pypi/simple/ --profile &lt;cn-profile&gt;</code>, and then rerun the script with a new tag</td>
+</tr>
+<tr>
+<td><code>build-images.sh</code> reports <code>not a git repository</code></td>
+<td>The code is not a git repository</td>
+<td>Use <code>git clone</code>, or run <code>git init &amp;&amp; git add -A &amp;&amp; git commit -m init</code> in the code directory</td>
+</tr>
+<tr>
+<td><code>cdk deploy</code> reports a parameter error, or the configuration differs from what you expected</td>
+<td>zsh did not split <code>$CTX</code> into words, or a deployment left out a parameter</td>
+<td>Use the array <code>"${CTX[@]}"</code>, and pass the same one every time</td>
+</tr>
+<tr>
+<td>403 <code>User: arn:aws-cn:sts::…:assumed-role/&lt;role&gt;/… is not authorized to perform: execute-api:Invoke on resource: …</code></td>
+<td>Look at the end of the message: <code>… with an explicit deny in a resource-based policy</code> means that the role is not in <code>memoryAllowedPrincipals</code>; <code>… because no identity-based policy allows …</code> means that the caller's identity policy (common for cross-account calls) does not have <code>execute-api:Invoke</code> (resource <code>&lt;MemoryApiArn&gt;/prod/*/*</code>)</td>
+<td>For the former, add the role ARN (<code>arn:aws-cn:iam::&lt;account-id&gt;:role/&lt;name&gt;</code>) to <code>memoryAllowedPrincipals</code> and redeploy; for the latter, add an identity policy to the role (see <a href="#allowlist">Caller authorization</a>)</td>
+</tr>
+<tr>
+<td>403 <code>Forbidden</code></td>
+<td>The request did not come in through this stack's <code>execute-api</code> endpoint (for example, a call from another VPC or through another endpoint), and the Deny in the resource policy rejected it</td>
+<td>Call from inside the deployment VPC, with the hostname in <code>MemoryEndpoint</code> that contains the endpoint ID</td>
+</tr>
+<tr>
+<td>403 <code>Missing Authentication Token</code></td>
+<td>The request is not signed: <code>agentcore-cn</code> is not installed, the client was created before the installation, <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> is not set, or the call was made directly with curl / AWS CLI; the path can also be wrong (for example, <code>/prod</code> is missing)</td>
+<td>Install <code>agentcore-cn</code> and set <code>AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;</code> (including <code>/prod</code>); call the Memory API from Python</td>
+</tr>
+<tr>
+<td>403 signature error (<code>The request signature we calculated does not match …</code>, or a message that the credential scope / Region is wrong)</td>
+<td>The client's <code>region_name</code> is not the API's Region, or after port forwarding the <code>Host</code> does not match the signature</td>
+<td>Use the deployment Region for <code>region_name</code>; with port forwarding, add the hosts entry as described in <a href="#local">Call the Memory API from your local machine</a>, and use the original hostname in <code>MemoryEndpoint</code>, not <code>localhost</code></td>
+</tr>
+<tr>
+<td>No long-term records ever appear after writes; the worker log shows <code>extraction job … failed</code></td>
+<td>The model endpoint is unreachable, the key is wrong, or the model name is wrong</td>
+<td>On the acceptance host, run <code>curl &lt;model-endpoint&gt;/models</code> to confirm connectivity, and check the secret and the model name; after the fix, rerun the FAILED jobs</td>
+</tr>
+<tr>
+<td>Extraction reports a dimension mismatch</td>
+<td><code>embeddingDims</code> does not match the model output, or the model was changed on an existing vector table</td>
+<td>Redeploy with the correct dimensions and a <strong>new</strong> <code>memoryCollection</code></td>
+</tr>
+<tr>
+<td>Tasks do not start: the secret key does not exist</td>
+<td>The secret JSON is missing <code>LLM_API_KEY</code> or <code>EMBEDDING_API_KEY</code></td>
+<td>Add the missing keys and redeploy</td>
+</tr>
+<tr>
+<td>The agent's Memory calls time out / cannot resolve or connect</td>
+<td>The Runtime is not in VPC mode, is not in the deployment VPC, or its security group does not allow outbound 443</td>
+<td>Switch to VPC mode, use private subnets of the deployment VPC, and allow outbound 443; for comparison, run <code>curl -X POST &lt;MemoryEndpoint&gt;/memories/</code> on the acceptance host (it should return 403 quickly)</td>
+</tr>
+<tr>
+<td>502 / 503 / 504</td>
+<td>API Gateway cannot reach the NLB / tasks: the api tasks are not ready, or the NLB targets are unhealthy</td>
+<td>Check the api log group and the health of the NLB target group; this can appear briefly during a rolling deployment of the ECS service</td>
+</tr>
+<tr>
+<td>The stack is in <code>ROLLBACK_COMPLETE</code></td>
+<td>The first creation failed</td>
+<td>Find the cause in the stack events, delete the stack, and deploy again</td>
+</tr>
+<tr>
+<td>The ECS deployment fails and rolls back automatically</td>
+<td>The new tasks fail the health check</td>
+<td>Check the startup logs of the new tasks in the api log group; the service has the deployment circuit breaker enabled and returns to the previous version</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="upgrade"><span class="num">11</span>Update images and models</h2>
+<p><strong>Update the service image</strong>: build a new tag, and redeploy with the same <code>CTX</code> (changing only <code>imageTag</code>). Do not reuse a tag: if CloudFormation sees that the tag has not changed, it does not update the task definition.</p>
+<div class="codeblock"><pre><code class="language-bash">AWS_PROFILE=&lt;cn-profile&gt; AWS_REGION=cn-northwest-1 scripts/build-images.sh v2
+cd infra   # in CTX, change imageTag to v2
+AWS_REGION=cn-northwest-1 npx cdk deploy agentcore-cn-memory &quot;${CTX[@]}&quot; --profile &lt;cn-profile&gt;
+</code></pre></div>
+<p><strong>Change models</strong>: for the chat model, change <code>llmModel</code> and redeploy; when the embedding model or dimensions change, you must also change <code>memoryCollection</code>, and migrate the old records with ListMemoryRecords → BatchCreateMemoryRecords.</p>
+<p><strong>Upgrade mem0</strong>: the service pins <code>mem0ai==2.2.1</code>; for the upgrade procedure, see <a href="design-en.html#deps">Design · Dependencies and upgrades</a>.</p>
+<h2 id="cleanup"><span class="num">12</span>Clean up</h2>
+<div class="callout bad"><b>In production, confirm before you delete</b>
+<p>DeleteMemory immediately deletes all events of the memory and makes a best effort to delete its long-term records (if a deletion fails, only a warning is written to the api log, and records may remain). For deployments that are not in <code>testMode</code>, Aurora has deletion protection, and a snapshot is kept when the stack is deleted. Before you run these commands, confirm the scope of the impact and back up your data.</p>
+</div>
+<p>Clean up in reverse order of dependencies (<code>cdk destroy</code> asks for confirmation, enter <code>y</code>; in non-interactive environments, add <code>--force</code>):</p>
+<div class="codeblock"><pre><code class="language-bash"># 1. The Runtime, roles and memory created in the developer guide (S9). The Runtime's security group can be deleted only
+#    after its ENIs are released, which in testing can take several hours; if you do not delete it first, deleting the VPC in step 2 fails
+# 2. Memory service and infrastructure
+cd infra
+AWS_REGION=cn-northwest-1 npx cdk destroy agentcore-cn-memory agentcore-cn-foundation &quot;${CTX[@]}&quot; --profile &lt;cn-profile&gt;
+# 3. Build stack
+AWS_REGION=cn-northwest-1 npx cdk destroy agentcore-cn-build &quot;${CTX[@]}&quot; --profile &lt;cn-profile&gt;
+# 4. Model credentials (30-day recovery window by default, 7–30 days with --recovery-window-in-days; add --force-delete-without-recovery to delete immediately)
+aws secretsmanager delete-secret --secret-id agentcore-cn/model --region cn-northwest-1 --profile &lt;cn-profile&gt;
+</code></pre></div>
+<ul>
+<li><strong>Aurora deletion protection</strong>: for deployments that are not in <code>testMode</code>, deletion protection makes the deletion of the foundation stack fail. Once you have confirmed that you want to delete it, first disable deletion protection (this is a production change that requires explicit confirmation), and then run step 2 again:</li>
+</ul>
+<div class="codeblock"><pre><code class="language-bash">aws rds modify-db-cluster --db-cluster-identifier &lt;cluster-id&gt; --no-deletion-protection --apply-immediately \
+  --region cn-northwest-1 --profile &lt;cn-profile&gt;
+</code></pre></div>
+<ul>
+<li><strong>foundation stack <code>DELETE_FAILED</code></strong>: most likely the VPC still contains ENIs of the Runtime (type <code>agentic_ai</code>, managed by the service, cannot be deleted manually). After the Runtime is deleted, these ENIs can take several hours to be released (more than 3.5 hours in testing). After you confirm with <code>aws ec2 describe-network-interfaces --filters Name=group-id,Values=&lt;runtime-sg&gt;</code> that the result is empty, delete the Runtime's security group, and then run step 2 again.</li>
+<li><strong>When you reuse a VPC (<code>-c vpcId</code>)</strong>: the foundation stack does not delete the VPC, so remaining Runtime ENIs do not block step 2; however, the Runtime's security group can still be deleted only after the ENIs are released (from a few minutes to several hours in testing).</li>
+<li><strong>Resources that remain after the stacks are deleted</strong>; delete them manually once you have confirmed that you no longer need them: the Aurora final snapshot (kept when not in <code>testMode</code>), the ECR repositories <code>agentcore-cn/*</code> (kept when not in <code>testMode</code>), the S3 log bucket (the build stack's <code>…-accesslogs…</code>, <strong>always kept</strong>: logs are delivered with a delay, and emptying the bucket when the stack is deleted would conflict with logs that arrive later; about 10 minutes after the stack is deleted, delete it with <code>aws s3 rb s3://&lt;bucket&gt; --force</code>), and the log groups (the foundation stack's VPC flow log log group, kept when not in <code>testMode</code>; the memory stack's <code>apiLogs</code> / <code>workerLogs</code>, <code>/aws/codebuild/agentcore-cn-images*</code>, <code>/aws/lambda/agentcore-cn-build-CustomS3AutoDelete*</code>, <code>/aws/ecs/containerinsights/agentcore-cn/performance</code>, and the Runtime's <code>/aws/bedrock-agentcore/runtimes/&lt;runtime-id&gt;-DEFAULT</code>). Delete the ECR repositories with <code>aws ecr delete-repository --force</code>.</li>
+<li>The CDK bootstrap stack <code>CDKToolkit</code> may still be used by other CDK apps in the account; do not delete it.</li>
+</ul>
+<h2 id="cost"><span class="num">13</span>Cost breakdown</h2>
+<p>Charges are based on the actual resources in the customer account; for unit prices, refer to the pricing pages for the AWS China Regions.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Cost item</th>
+<th>Default size</th>
+<th>Factors / optimization</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Aurora Serverless v2</td>
+<td>writer + reader, 0.5–8 ACU each; storage, I/O, backups</td>
+<td>Usually the largest fixed cost. Stays at 0.5 ACU under low load; <code>testMode</code> does not create a reader</td>
+</tr>
+<tr>
+<td>Fargate</td>
+<td>api × 2 + worker × 1, 1 vCPU / 2 GB each, 24/7</td>
+<td><code>-c cpuArchitecture=ARM64</code> lowers the unit price; when extraction backs up, add only workers</td>
+</tr>
+<tr>
+<td>API Gateway (REST API)</td>
+<td>1 private API</td>
+<td>Billed by the number of requests; each Memory call is one request</td>
+</tr>
+<tr>
+<td><code>execute-api</code> interface VPC endpoint</td>
+<td>1, in 2 Availability Zones</td>
+<td>Hours per Availability Zone + data processed</td>
+</tr>
+<tr>
+<td>Internal NLB</td>
+<td>1</td>
+<td>Hours + NLCU</td>
+</tr>
+<tr>
+<td>NAT gateway</td>
+<td>1 when a new VPC is created</td>
+<td>Hours + traffic; model calls go through the NAT. When you reuse a VPC, you can share an existing NAT</td>
+</tr>
+<tr>
+<td>Acceptance host (optional)</td>
+<td>t4g.small + 20 GB encrypted EBS</td>
+<td>Exists only with <code>-c memoryAcceptanceHost=true</code>; after the acceptance check, change it to <code>false</code> and redeploy to delete it</td>
+</tr>
+<tr>
+<td>Model calls</td>
+<td>Chosen by the customer</td>
+<td>Per extraction job (one batch of events from one session): semantic / userPreference ≥1 LLM call + embedding each, summary 1 call, episodic 1 call + reflection 1 call; 1 embedding per retrieval. A larger <code>EXTRACTION_DELAY_SECONDS</code> merges more events together</td>
+</tr>
+<tr>
+<td>Other</td>
+<td>CloudWatch Logs (retained for 1 month, including the VPC flow log), source bucket access logs (S3, retained for 90 days), 1 KMS customer managed key (used by CodeBuild), Container Insights, Secrets Manager, ECR, CodeBuild</td>
+<td>Usually small</td>
+</tr>
+</tbody>
+</table></div>
+<footer>sample-agentcore-china-regions-memory · Memory · Deployment guide · replace the &lt;placeholders&gt; in commands with your own values</footer>
+</main>
+</div>
+<button id="top" title="Back to top">↑</button>
+<script>
+(function () {
+  var esc = function (s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+
+  // Minimal syntax highlighter: one combined regex per language, first matching group wins.
+  var JAVA_KW = 'abstract|boolean|break|case|catch|class|continue|default|do|double|else|enum|extends|final|finally|float|for|if|implements|import|instanceof|int|interface|long|new|null|package|private|protected|public|record|return|short|static|super|switch|this|throw|throws|true|false|try|var|void|while';
+  var RULES = {
+    java: [
+      ['c', /\/\*[\s\S]*?\*\/|\/\/[^\n]*/],
+      ['s', /"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])'/],
+      ['a', /@[A-Za-z_]\w*/],
+      ['k', new RegExp('\\b(?:' + JAVA_KW + ')\\b')],
+      ['t', /\b[A-Z][A-Za-z0-9_]*\b/],
+      ['n', /\b\d+(?:\.\d+)?[dDfFlL]?\b/]
+    ],
+    xml: [
+      ['c', /<!--[\s\S]*?-->/],
+      ['s', /"[^"\n]*"/],
+      ['t', /<\/?[\w.:-]+|\/?>|<\?xml|\?>/],
+      ['a', /\b[\w:-]+(?==)/]
+    ],
+    bash: [
+      ['c', /(?:^|(?<=\s))#[^\n]*/],
+      ['s', /'[^']*'|"(?:\\.|[^"\\])*"/],
+      ['v', /\$\{[^}]+\}|\$\([^)]*\)|\$[A-Za-z_]\w*/],
+      ['f', /(?:^|(?<=\s))--?[A-Za-z][\w.-]*/],
+      ['k', /\b(?:if|then|else|elif|fi|for|in|do|done|while|case|esac|export|set|echo|read|cat|cd|chmod|curl|java|mvn|aws|jq|sudo|brew|docker|exit|return|EOF)\b/]
+    ],
+    properties: [
+      ['c', /#[^\n]*/],
+      ['a', /^[\w.-]+(?==)/m],
+      ['v', /\$\{[^}]+\}/]
+    ],
+    python: [
+      ['c', /#[^\n]*/],
+      ['s', /"""[\s\S]*?"""|'''[\s\S]*?'''|[rbf]?"(?:\\.|[^"\\\n])*"|[rbf]?'(?:\\.|[^'\\\n])*'/],
+      ['a', /@[A-Za-z_][\w.]*/],
+      ['k', /\b(?:and|as|assert|async|await|break|class|continue|def|del|elif|else|except|False|finally|for|from|global|if|import|in|is|lambda|None|nonlocal|not|or|pass|raise|return|True|try|while|with|yield)\b/],
+      ['f', /\b[A-Za-z_]\w*(?=\()/],
+      ['n', /\b\d+(?:\.\d+)?\b/]
+    ],
+    json: [
+      ['a', /"(?:\\.|[^"\\])*"(?=\s*:)/],
+      ['s', /"(?:\\.|[^"\\])*"/],
+      ['k', /\b(?:true|false|null)\b/],
+      ['n', /-?\b\d+(?:\.\d+)?\b/]
+    ],
+    sql: [
+      ['c', /--[^\n]*/],
+      ['s', /'[^']*'/],
+      ['k', /\b(?:CREATE|TABLE|INDEX|ALTER|ADD|COLUMN|IF|NOT|EXISTS|NULL|PRIMARY|KEY|REFERENCES|ON|DELETE|CASCADE|DEFAULT|UNIQUE|USING|WHERE|SELECT|FROM|INSERT|INTO|VALUES|UPDATE|SET|AND|OR|EXTENSION|TEXT|INTEGER|JSONB|TIMESTAMPTZ)\b/i],
+      ['n', /\b\d+\b/]
+    ],
+    tree: [],
+    output: []
+  };
+
+  function detect(text) {
+    if (/^\s*(<\?xml|<project)/.test(text)) return 'xml';
+    if (/^\s*(package |import |@Tool|public |@[A-Z])/m.test(text) && /[;{]\s*$/m.test(text)) return 'java';
+    if (/├──|└──/.test(text)) return 'tree';
+    if (/^(Account=|\.\.\. )/.test(text)) return 'output';
+    if (/^(spring|server|demo)\.[\w.-]+=/m.test(text)) return 'properties';
+    if (/^\s*FROM\s/m.test(text)) return 'dockerfile';
+    return 'bash';
+  }
+  RULES.typescript = RULES.java; RULES.javascript = RULES.java;
+  RULES.dockerfile = [['c', /#[^\n]*/], ['s', /"[^"\n]*"/], ['k', /^\s*(?:FROM|WORKDIR|COPY|RUN|ENV|EXPOSE|ENTRYPOINT|USER|AS)\b|\bAS\b/m]];
+
+  // Builds DOM nodes (text nodes + <span> per token); no HTML string is ever parsed.
+  function highlight(text, lang) {
+    var frag = document.createDocumentFragment();
+    var rules = RULES[lang] || [];
+    if (!rules.length) { frag.appendChild(document.createTextNode(text)); return frag; }
+    var src = rules.map(function (r) { return '(' + r[1].source + ')'; }).join('|');
+    var re = new RegExp(src, 'gm'), last = 0, m;
+    while ((m = re.exec(text)) !== null) {
+      if (m[0] === '') { re.lastIndex++; continue; }
+      frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+      for (var i = 1; i < m.length; i++) if (m[i] !== undefined) {
+        var span = document.createElement('span');
+        span.className = 'tok-' + rules[i - 1][0];
+        span.textContent = m[0];
+        frag.appendChild(span);
+        break;
+      }
+      last = m.index + m[0].length;
+    }
+    frag.appendChild(document.createTextNode(text.slice(last)));
+    return frag;
+  }
+
+  var EN = /^en/i.test(document.documentElement.lang || '');
+  var COPY = EN ? 'Copy' : '复制', COPIED = EN ? '✓ Copied' : '✓ 已复制';
+  var LABEL = { java: 'Java', xml: 'XML', bash: 'Shell', properties: 'Properties', tree: EN ? 'Project layout' : '项目结构', dockerfile: 'Dockerfile', output: EN ? 'Output' : '输出', python: 'Python', json: 'JSON', sql: 'SQL', typescript: 'TypeScript', javascript: 'JavaScript' };
+  document.querySelectorAll('.codeblock').forEach(function (block) {
+    var pre = block.querySelector('pre'), code = pre && pre.querySelector('code');
+    if (!code) return;
+    var m = /language-(\w+)/.exec(code.className || ''), hinted = m && m[1];
+    var ALIAS = { sh: 'bash', shell: 'bash', zsh: 'bash', console: 'bash', py: 'python', text: 'output', txt: 'output', ts: 'typescript', js: 'javascript', yaml: 'properties', ini: 'properties' };
+    if (hinted && ALIAS[hinted]) hinted = ALIAS[hinted];
+    var text = code.textContent, lang = (hinted && (RULES[hinted] || hinted === 'output')) ? hinted : detect(text);
+    try { code.replaceChildren(highlight(text, lang)); } catch (e) { /* keep plain text */ }
+    var head = document.createElement('div');
+    head.className = 'codehead';
+    var dots = document.createElement('span'); dots.className = 'dots';
+    for (var d = 0; d < 3; d++) dots.appendChild(document.createElement('i'));
+    var label = document.createElement('span'); label.className = 'lang'; label.textContent = LABEL[lang] || lang;
+    head.append(dots, label);
+    var btn = document.createElement('button');
+    btn.className = 'copy'; btn.textContent = COPY;
+    btn.addEventListener('click', function () {
+      navigator.clipboard.writeText(text).then(function () {
+        btn.textContent = COPIED; btn.classList.add('done');
+        setTimeout(function () { btn.textContent = COPY; btn.classList.remove('done'); }, 1500);
+      });
+    });
+    head.appendChild(btn);
+    block.insertBefore(head, pre);
+  });
+
+  // Scrollspy, reading progress, back-to-top.
+  var links = Array.prototype.slice.call(document.querySelectorAll('nav a[href^="#"]'));
+  var targets = links.map(function (a) { return document.getElementById(a.getAttribute('href').slice(1)); });
+  var bar = document.getElementById('progress'), topBtn = document.getElementById('top');
+  function onScroll() {
+    var y = window.scrollY, h = document.documentElement.scrollHeight - window.innerHeight;
+    bar.style.width = (h > 0 ? (y / h) * 100 : 0) + '%';
+    topBtn.classList.toggle('show', y > 600);
+    var idx = 0;
+    targets.forEach(function (t, i) { if (t && t.getBoundingClientRect().top < 120) idx = i; });
+    links.forEach(function (a, i) { a.classList.toggle('active', i === idx); });
+  }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  topBtn.addEventListener('click', function () { window.scrollTo({ top: 0 }); });
+  onScroll();
+})();
+</script>
+</body>
+</html>

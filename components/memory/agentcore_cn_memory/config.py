@@ -43,7 +43,7 @@ class Settings:
     embedding_api_key: str | None = field(default_factory=lambda: _env("EMBEDDING_API_KEY", _env("LLM_API_KEY")))
     embedding_model: str | None = field(default_factory=lambda: _env("EMBEDDING_MODEL"))
     embedding_dims: int = field(default_factory=lambda: int(_env("EMBEDDING_DIMS", "1024")))
-    # Sent to the LLM only when set: newer models (e.g. Claude Sonnet 5.x) reject `temperature`.
+    # Sent to the LLM only when set: some newer models reject `temperature`.
     llm_temperature: float | None = field(default_factory=lambda: float(v) if (v := _env("LLM_TEMPERATURE")) else None)
 
     def __post_init__(self) -> None:
@@ -62,7 +62,7 @@ class Settings:
 
     mem0_collection: str = field(default_factory=lambda: _env("MEM0_COLLECTION", "agentcore_memory_records"))
     list_scan_limit: int = field(default_factory=lambda: int(_env("MEMORY_LIST_SCAN_LIMIT", "10000")))
-    # "prefix" (botocore API docs) or "exact" (what recent bedrock-agentcore SDK docstrings describe for `namespace`)
+    # "prefix" (default, compatible with prefix-style lookups) or "exact" (how botocore / SDK docs describe `namespace`)
     namespace_match: str = field(default_factory=lambda: _env("MEMORY_NAMESPACE_MATCH", "prefix"))
     search_threshold: float = field(default_factory=lambda: float(_env("MEMORY_SEARCH_THRESHOLD", "0.0")))
 

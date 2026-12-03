@@ -106,6 +106,8 @@
   details[open] summary::before { transform: rotate(90deg); }
   details summary::after { content: "展开"; margin-left: auto; font: 12px -apple-system, sans-serif; color: var(--accent); }
   details[open] summary::after { content: "收起"; }
+  html:lang(en) details summary::after { content: "Expand"; }
+  html:lang(en) details[open] summary::after { content: "Collapse"; }
   details summary:hover { background: #f8faff; }
   details .codeblock { margin: 0 12px 12px; }
 
@@ -182,6 +184,7 @@ td code, th code { white-space: nowrap; }
 nav .modules { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 6px 10px; margin-bottom: 8px; border-bottom: 1px solid var(--border); }
 nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; border-left-width: 1px; }
 .quick a.on { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; }
+.quick a.lang { margin-left: auto; }
 </style>
 </head>
 <body>
@@ -191,8 +194,8 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
     <span class="eyebrow"><i></i>模块 · MEMORY</span>
     <h1>Memory · 开发指南</h1>
     <p class="lead">写给在 AWS 中国区使用自建 AgentCore Memory 的客户工程师：agent 代码怎么接入、21 个 API 怎么调用，以及一个从构建镜像到验收、每一步都给出代码和命令的客服 agent 示例。</p>
-    <div class="badges"><span>已在 cn-northwest-1 / cn-north-1 实测</span><span>Strands / MemoryClient / boto3</span><span>Python</span><span>Runtime VPC 模式</span></div>
-    <div class="quick"><a class="" href="design.html">设计说明</a><a class="" href="deploy.html">部署手册</a><a class="on" href="guidance.html">开发指南</a></div>
+    <div class="badges"><span>已在 cn-northwest-1 实测</span><span>Strands / LangGraph / MemoryClient / boto3</span><span>Python</span><span>Runtime VPC 模式</span></div>
+    <div class="quick"><a class="" href="design-zh.html">设计说明</a><a class="" href="deploy-zh.html">部署手册</a><a class="on" href="guidance-zh.html">开发指南</a><a class="lang" href="guidance-en.html">English</a></div>
   </div>
 </header>
 <div class="layout">
@@ -201,14 +204,26 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 
 <a class="chap" href="#overview"><i>1</i>概述</a>
 <a class="sub" href="#structure">1.1 代码结构</a>
-<a class="sub" href="#usage">1.2 调用方式</a>
-<a class="sub" href="#standard">1.3 评判标准</a>
-<a class="chap" href="#api"><i>2</i>API 接口</a>
-<a class="sub" href="#api-examples">2.1 常用请求示例</a>
-<a class="chap" href="#sample"><i>3</i>Sample：客服 agent</a>
-<a class="sub" href="#scenario">3.1 场景</a>
-<a class="sub" href="#code">3.2 代码</a>
-<a class="sub" href="#prepare">3.3 准备：本机环境与 VPC 内访问</a>
+<a class="sub" href="#examples">1.2 示例一览</a>
+<a class="sub" href="#usage">1.3 调用方式</a>
+<a class="sub" href="#standard">1.4 评判标准</a>
+<a class="chap" href="#strategies"><i>2</i>记忆策略</a>
+<a class="sub" href="#内置策略">2.1 内置策略</a>
+<a class="sub" href="#自定义策略custommemorystrategy">2.2 自定义策略（customMemoryStrategy）</a>
+<a class="sub" href="#自管理策略selfmanagedconfiguration">2.3 自管理策略（selfManagedConfiguration）</a>
+<a class="sub" href="#与原生的差异">2.4 与原生的差异</a>
+<a class="chap" href="#api"><i>3</i>API 接口</a>
+<a class="sub" href="#api-examples">3.1 常用请求示例</a>
+<a class="sub" href="#api-ref">3.2 API 参考</a>
+<a class="sub" href="#api-ref-control">3.3 控制面（bedrock-agentcore-control）</a>
+<a class="sub" href="#api-ref-short-term">3.4 短期记忆（bedrock-agentcore）</a>
+<a class="sub" href="#api-ref-long-term">3.5 长期记忆（bedrock-agentcore）</a>
+<a class="sub" href="#api-ref-jobs">3.6 抽取任务（bedrock-agentcore）</a>
+<a class="sub" href="#api-ref-ingest">3.7 数据导入（bedrock-agentcore）</a>
+<a class="chap" href="#sample"><i>4</i>Sample：客服 agent</a>
+<a class="sub" href="#scenario">4.1 场景</a>
+<a class="sub" href="#code">4.2 代码</a>
+<a class="sub" href="#prepare">4.3 准备：本机环境与 VPC 内访问</a>
 <a class="sub" href="#s1">S1. 构建 agent 镜像</a>
 <a class="sub" href="#s2">S2. 创建 Memory</a>
 <a class="sub" href="#s3">S3. 创建执行角色和 Runtime</a>
@@ -218,17 +233,17 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <a class="sub" href="#s7">S7. 会话 2：新会话召回（检查 ③）</a>
 <a class="sub" href="#s8">S8. bob 对照（检查 ④）</a>
 <a class="sub" href="#s9">S9. 清理</a>
-<a class="chap" href="#faq"><i>4</i>常见问题</a>
-<a class="sub" href="#compare">4.1 记录形态</a>
+<a class="chap" href="#faq"><i>5</i>常见问题</a>
+<a class="sub" href="#compare">5.1 记录形态</a>
 </nav>
 <main>
 <div class="callout warn"><b>免责声明</b>
-<p>本文档和配套代码是用于演示和学习的示例，不是生产就绪的方案。未经你自己的审查、测试和加固，不要直接用于生产环境或真实数据。文中提到的“生产环境”相关做法是加固建议，是否适用、是否足够需要你按自己的安全、合规、可用性和成本要求评估。示例在你账号中创建的 AWS 资源（Aurora、ECS Fargate、API Gateway、NLB、VPC 终端节点、NAT 网关等）在存在期间持续计费，由你负责管理。安全责任的划分见 <a href="https://aws.amazon.com/compliance/shared-responsibility-model/">AWS 责任共担模型</a>。</p>
+<p>本文档和配套代码为演示和学习用途的示例，不是生产就绪方案；未经审查、测试和加固，不应直接用于生产环境或真实数据。文中涉及“生产环境”的做法属于加固建议，适用性需结合自身的安全、合规、可用性和成本要求评估。示例创建的 AWS 资源（Aurora、ECS Fargate、API Gateway、NLB、VPC 终端节点、NAT 网关等）在存在期间持续计费。安全责任的划分见 <a href="https://aws.amazon.com/compliance/shared-responsibility-model/">AWS 责任共担模型</a>。</p>
 </div>
-<p>本文讲 agent 侧怎么用自建 Memory。服务本身怎么部署见 <a href="deploy.html">部署手册</a>，设计取舍和实现细节见 <a href="design.html">设计说明</a>。</p>
+<p>本文讲 agent 侧怎么用自建 Memory。服务本身怎么部署见 <a href="deploy-zh.html">部署手册</a>，设计取舍和实现细节见 <a href="design-zh.html">设计说明</a>。</p>
 <p>命令中的 <code>&lt;占位符&gt;</code> 要替换为自己的值：<code>&lt;account-id&gt;</code> 是中国区账号，<code>&lt;cn-profile&gt;</code> 是本机使用的中国区 profile，<code>&lt;MemoryEndpoint&gt;</code> 是 memory 栈输出的 Memory 服务地址（<code>https://&lt;rest-api-id&gt;-&lt;vpce-id&gt;.execute-api.cn-northwest-1.amazonaws.com.cn/prod</code>），<code>&lt;rest-api-id&gt;</code> 是其中的 API ID（也是 memory 栈输出 <code>MemoryApiArn</code> 的最后一段），<code>&lt;AcceptanceHostId&gt;</code> 是验收主机实例 ID，<code>&lt;模型端点&gt;</code> 是 OpenAI 兼容端点的 <code>base_url</code>，<code>&lt;chat-model&gt;</code> / <code>&lt;embedding-model&gt;</code> 是模型名，<code>&lt;secret-name&gt;</code> 是模型凭证 secret 名（默认 <code>agentcore-cn/model</code>），<code>&lt;tag&gt;</code> 是镜像 tag，<code>&lt;memory-id&gt;</code> 是 S2 创建的 memory id。示例区域是 cn-northwest-1（宁夏），cn-north-1（北京）同理。</p>
 <h2 id="overview"><span class="num">1</span>概述</h2>
-<p>中国区 AgentCore 提供 Runtime、Identity、Gateway、Code Interpreter、Browser，但没有 Memory。本方案在你的账号里部署一个与原生 AgentCore Memory <strong>线协议一致</strong>的服务（路径、字段、状态码、错误类型、ID 格式都按 botocore 的 service model 实现），agent 里只需多装一个包、设一个环境变量。agent 的 Memory 代码就是按 AgentCore Memory API 写的标准代码，用法可以直接参考官方 AgentCore Memory 文档。</p>
+<p>中国区 AgentCore 提供 Runtime、Identity、Gateway、Code Interpreter、Browser、Observability，但没有 Memory。本方案在客户账号里部署一个与原生 AgentCore Memory <strong>线协议一致</strong>的服务（路径、字段、状态码、错误类型、ID 格式都按 botocore 的 service model 实现），agent 里只需多装一个包、设一个环境变量。agent 的 Memory 代码就是按 AgentCore Memory API 写的标准代码，用法可以直接参考官方 AgentCore Memory 文档。</p>
 <h3 id="structure">代码结构</h3>
 <figure class="diagram" markdown="0">
 <svg viewBox="0 0 1000 300" xmlns="http://www.w3.org/2000/svg" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="13">
@@ -245,7 +260,7 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <text x="155" y="121" text-anchor="middle" font-size="12">Strands / MemoryClient / boto3</text>
 <rect x="45" y="140" width="220" height="48" rx="8" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
 <text x="155" y="160" text-anchor="middle" font-size="12" font-weight="600">agentcore-cn（botocore 钩子）</text>
-<text x="155" y="177" text-anchor="middle" font-size="12">只改写 21 个 Memory 操作（execute-api 签名）</text>
+<text x="155" y="177" text-anchor="middle" font-size="11">只改写 21 个 Memory 操作（SigV4）</text>
 <rect x="320" y="118" width="170" height="76" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
 <text x="405" y="140" text-anchor="middle" font-weight="700">API Gateway（私有，IAM）</text>
 <text x="405" y="158" text-anchor="middle" font-size="12">&lt;MemoryEndpoint&gt;</text>
@@ -273,7 +288,7 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 <path d="M280,70 C450,40 650,50 778,70" fill="none" stroke="#64748b" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#ga)"/>
 <text x="440" y="48" font-size="11" fill="#5b6778">其他 AgentCore 调用照常走原生端点</text>
 </svg>
-<figcaption>agent 侧代码不改；橙色是本方案提供的部件，深蓝是中国区原生 AgentCore，绿色是 AWS 托管服务，灰色虚线是你自备的模型端点</figcaption>
+<figcaption>agent 侧代码不改；橙色是本方案提供的部件，深蓝是中国区原生 AgentCore，绿色是 AWS 托管服务，灰色虚线是自备的模型端点</figcaption>
 </figure>
 
 <div class="table-wrap"><table>
@@ -294,7 +309,7 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 </tr>
 <tr>
 <td>私有 API Gateway</td>
-<td>只能经部署 VPC 内的 <code>execute-api</code> 接口终端节点访问（HTTPS 443）；<code>AWS_IAM</code> 授权：验 SigV4，资源策略只放行 <code>memoryAllowedPrincipals</code> 列出的 IAM 角色（必须显式配置，默认拒绝），调用方角色还要有 <code>execute-api:Invoke</code>；再经 VPC link 和内网 NLB 转给 Memory API</td>
+<td>只能经部署 VPC 内的 <code>execute-api</code> 接口终端节点访问（HTTPS 443）；<code>AWS_IAM</code> 授权：验 SigV4，资源策略只放行 <code>memoryAllowedPrincipals</code> 列出的 IAM 角色（必须显式配置，未列出的显式拒绝），建议调用方角色同时有 <code>execute-api:Invoke</code>；再经 VPC link 和内网 NLB 转给 Memory API</td>
 </tr>
 <tr>
 <td>Memory API</td>
@@ -302,11 +317,48 @@ nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--bord
 </tr>
 <tr>
 <td>抽取 worker</td>
-<td>异步把对话事件抽取成长期记录（semantic / userPreference / summary / episodic + reflection），调用你配置的 chat 和 embedding 模型</td>
+<td>异步把对话事件抽取成长期记录（semantic / userPreference / summary / episodic + reflection），调用所配置的 chat 和 embedding 模型</td>
 </tr>
 <tr>
 <td>Aurora PostgreSQL</td>
 <td>短期事件和长期记录（pgvector 向量）都存在这里</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="examples">示例一览</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>示例</th>
+<th>演示什么</th>
+<th>适合</th>
+<th>从哪里开始</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>examples/memory-cs-agent</code></td>
+<td>Strands 客服 agent 部署到 AgentCore Runtime（VPC 模式），用 <code>AgentCoreMemorySessionManager</code> 读写短期和长期记忆；包含创建 Memory 的 <code>create_memory.py</code> 和 Dockerfile</td>
+<td>端到端验证：构建镜像、创建 Runtime、完成五项验收</td>
+<td>本文 <a href="#sample">Sample：客服 agent</a>（S1–S9）</td>
+</tr>
+<tr>
+<td><code>examples/memory-hands-on</code></td>
+<td>几个本机脚本：创建 Memory、本地对话、用 boto3 查看事件和记录、调用 Runtime</td>
+<td>不部署 Runtime 先在本机体验；了解 SDK 底层发出的 API 调用</td>
+<td>目录里的 <code>README.md</code>；其中 <code>b4_invoke.py</code> 也用于 S5–S8</td>
+</tr>
+<tr>
+<td><code>examples/memory-langgraph</code></td>
+<td>LangGraph agent：<code>langgraph-checkpoint-aws</code> 的 <code>AgentCoreMemorySaver</code>（短期 checkpoint）和 <code>AgentCoreMemoryStore</code>（长期记忆），包本身不改</td>
+<td>使用 LangGraph 的应用</td>
+<td>目录里的 <code>README.md</code>；接入写法见 <a href="#usage">调用方式</a></td>
+</tr>
+<tr>
+<td><code>tests/live/</code></td>
+<td><code>runtime_testbed.py</code>（部署一个测试 Runtime 并调用），以及策略和过期的探针脚本</td>
+<td>改动代码后的线上回归</td>
+<td>各脚本开头的说明</td>
 </tr>
 </tbody>
 </table></div>
@@ -322,7 +374,7 @@ export AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;     # 在 Runtime 上
 </code></pre></div>
 <p>Runtime（VPC 模式）和 VPC 内的机器直接填这个地址（见 <a href="#prepare">准备</a>）。</p>
 <blockquote>
-<p><strong>传输加密</strong>：调用方到 API Gateway 是 HTTPS，使用 API Gateway 自己的证书，不需要自备证书；API Gateway 之后到服务是 VPC 内的 HTTP（见 <a href="deploy.html#transport">部署手册 · 传输加密</a>）。</p>
+<p><strong>传输加密</strong>：调用方到 API Gateway 是 HTTPS，使用 API Gateway 自己的证书，不需要自备证书；API Gateway 之后到服务是 VPC 内的 HTTP（见 <a href="deploy-zh.html#transport">部署手册 · 传输加密</a>）。</p>
 </blockquote>
 <p>包里带一个 <code>agentcore_cn.pth</code>，Python 解释器启动时自动执行安装钩子，所以下面这些写法都<strong>不需要 import 任何新东西</strong>。禁用了 <code>.pth</code> 的环境，在创建任何 client 之前调用 <code>import agentcore_cn; agentcore_cn.install()</code>；设置 <code>AGENTCORE_CN_AUTOLOAD=false</code> 可以关闭自动加载。</p>
 <p>Strands（本文示例使用，中国区已实测）：</p>
@@ -342,13 +394,20 @@ client.create_event(memory_id=MEMORY_ID, actor_id=&quot;alice&quot;, session_id=
                     messages=[(&quot;我想退耳机&quot;, &quot;USER&quot;), (&quot;好的，请提供订单号&quot;, &quot;ASSISTANT&quot;)])
 client.retrieve_memories(memory_id=MEMORY_ID, namespace=&quot;/users/alice/facts&quot;, query=&quot;耳机&quot;, top_k=3)
 </code></pre></div>
+<p>LangGraph <code>langgraph-checkpoint-aws</code>（1.3.0，中国区已实测，完整示例见 <code>examples/memory-langgraph</code>）：</p>
+<div class="codeblock"><pre><code class="language-python">from langgraph_checkpoint_aws import AgentCoreMemorySaver, AgentCoreMemoryStore
+
+graph = builder.compile(checkpointer=AgentCoreMemorySaver(MEMORY_ID, region_name=&quot;cn-northwest-1&quot;),     # 短期：checkpoint 存为事件
+                        store=AgentCoreMemoryStore(memory_id=MEMORY_ID, region_name=&quot;cn-northwest-1&quot;))  # 长期：写对话、检索记录
+graph.invoke({&quot;messages&quot;: [...]}, {&quot;configurable&quot;: {&quot;thread_id&quot;: &quot;s-001&quot;, &quot;actor_id&quot;: &quot;alice&quot;}})
+</code></pre></div>
 <p>boto3（中国区已实测；Memory 操作被路由，其余操作照常发往原生端点）：</p>
 <div class="codeblock"><pre><code class="language-python">import boto3
 data = boto3.client(&quot;bedrock-agentcore&quot;, region_name=&quot;cn-northwest-1&quot;)             # 数据面：事件、记录
 control = boto3.client(&quot;bedrock-agentcore-control&quot;, region_name=&quot;cn-northwest-1&quot;)  # 控制面：memory 资源
 </code></pre></div>
-<p><strong>Runtime 必须用 VPC 网络模式</strong>：Memory 是私有 API，只能经部署 VPC 内的 <code>execute-api</code> 接口终端节点访问，PUBLIC 模式的 Runtime 访问不到（方案对比见 <a href="design.html#network">设计说明 · 网络接入</a>）。</p>
-<p><strong>调用方身份</strong>：API Gateway 只放行 <code>memoryAllowedPrincipals</code> 里列出的 IAM 角色（部署时写入资源策略），并且调用方角色自己要有 <code>execute-api:Invoke</code>（资源 <code>&lt;MemoryApiArn&gt;/prod/*/*</code>，见 <a href="#s3">S3</a>）。两者缺一都会返回 403（见 <a href="#faq">常见问题</a>）。</p>
+<p><strong>Runtime 必须用 VPC 网络模式</strong>：Memory 是私有 API，只能经部署 VPC 内的 <code>execute-api</code> 接口终端节点访问，PUBLIC 模式的 Runtime 访问不到（方案对比见 <a href="design-zh.html#network">设计说明 · 网络接入</a>）。</p>
+<p><strong>调用方身份</strong>：API Gateway 只放行 <code>memoryAllowedPrincipals</code> 里列出的 IAM 角色（部署时写入资源策略），同时建议给调用方角色加身份策略 <code>execute-api:Invoke</code>（资源 <code>&lt;MemoryApiArn&gt;/prod/*/*</code>，见 <a href="#s3">S3</a>）。不在列表里的角色一律 403（资源策略显式拒绝，身份策略也救不回）；在列表里的同账号角色，资源策略本身已能放行，身份策略是为跨账号或之后收紧资源策略准备的（见 <a href="#faq">常见问题</a>）。</p>
 <h3 id="standard">评判标准</h3>
 <div class="callout ok"><b>一句话</b>
 <p>agent <strong>代码只改三处</strong>，并且用 <a href="#sample">客服 agent 示例</a> 跑完 <strong>五项检查全部通过</strong>，就认为这个 agent 已经在中国区正确使用了自建 Memory。</p>
@@ -372,9 +431,9 @@ control = boto3.client(&quot;bedrock-agentcore-control&quot;, region_name=&quot;
 </tr>
 <tr>
 <td>2</td>
-<td>Runtime 配置：环境变量 <code>AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;</code>，网络改为 VPC 模式</td>
-<td>自建服务是部署 VPC 内的私有 API</td>
-<td>Runtime 配置（<a href="#s3">S3</a>），不涉及代码</td>
+<td>Runtime 配置：环境变量 <code>AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;</code>，网络改为 VPC 模式；执行角色 ARN 在 <code>memoryAllowedPrincipals</code> 里（身份策略建议同时允许 Memory API 的 <code>execute-api:Invoke</code>）</td>
+<td>自建服务是部署 VPC 内、按 IAM 授权的私有 API</td>
+<td>Runtime 配置和执行角色（<a href="#s3">S3</a>），不涉及代码</td>
 </tr>
 <tr>
 <td>3</td>
@@ -385,7 +444,7 @@ control = boto3.client(&quot;bedrock-agentcore-control&quot;, region_name=&quot;
 </tbody>
 </table></div>
 <p>除此之外不改：agent 主逻辑、Memory 相关代码、<code>retrieval_config</code>、namespace、业务 prompt、工具。改动超出这三处，说明还没做到无缝接入，应当作为问题反馈。</p>
-<p><strong>部署配置不算代码改动</strong>，但必须做好：memory 事先建好、id 通过环境变量传给 agent（<a href="#s2">S2</a>）；执行角色能读取模型 secret、有 Memory API 的 <code>execute-api:Invoke</code>（<a href="#s3">S3</a>）；执行角色 ARN 在部署参数 <code>memoryAllowedPrincipals</code> 里（部署手册的 <code>CTX</code> 已写好 <code>memory-cs-agent-runtime</code>）。</p>
+<p><strong>部署配置不算代码改动</strong>，但必须做好：memory 事先建好、id 通过环境变量传给 agent（<a href="#s2">S2</a>）；执行角色能读取模型 secret，建议同时有 Memory API 的 <code>execute-api:Invoke</code>（<a href="#s3">S3</a>）；执行角色 ARN 必须在部署参数 <code>memoryAllowedPrincipals</code> 里（部署手册的 <code>CTX</code> 已写好 <code>memory-cs-agent-runtime</code>）。</p>
 <p><strong>五项检查</strong>：</p>
 <div class="table-wrap"><table>
 <thead>
@@ -429,9 +488,137 @@ control = boto3.client(&quot;bedrock-agentcore-control&quot;, region_name=&quot;
 </tr>
 </tbody>
 </table></div>
-<p>记录的具体措辞、条数、相关度分数、抽取延迟<strong>不作为判定条件</strong>，它们取决于模型和 prompt（说明见 <a href="design.html#behaviour">设计说明 · 行为说明</a>）。2026-11-13 在 cn-northwest-1 五项全部通过，验收记录见 <a href="design.html#tests">设计说明 · 实测记录</a>。</p>
-<h2 id="api"><span class="num">2</span>API 接口</h2>
-<p>21 个 Memory 操作全部实现：控制面 5 个，数据面 16 个（短期 6、长期 7、抽取任务 2、数据导入 1）。不提供 tag API（<code>TagResource</code> / <code>UntagResource</code> / <code>ListTagsForResource</code>）。"注意"一列只列调用方能感知到的行为，完整说明见 <a href="design.html#gap">设计说明 · 限制与注意事项</a>。</p>
+<p>记录的具体措辞、条数、相关度分数、抽取延迟<strong>不作为判定条件</strong>，它们取决于模型和 prompt（说明见 <a href="design-zh.html#behaviour">设计说明 · 行为说明</a>）。</p>
+<h2 id="strategies"><span class="num">2</span>记忆策略</h2>
+<p>长期记忆由 memory 上配置的<strong>策略</strong>异步生成：每次 CreateEvent（含 <code>conversational</code> 内容）之后，worker 合并同一 actor + session 在 5 秒内的事件，对每个策略各执行一次抽取，结果写成长期记录；IngestData 的内容不参与合并，立即单独抽取。策略在 CreateMemory 时通过 <code>memoryStrategies</code> 配置，之后可以用 UpdateMemory 增加、修改、删除，写法与原生 AgentCore Memory 相同。</p>
+<h3 id="内置策略">内置策略</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>策略（<code>memoryStrategies</code> 成员）</th>
+<th>抽取什么</th>
+<th>默认 namespace</th>
+<th>记录形态</th>
+<th>每次抽取的模型调用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>semanticMemoryStrategy</code></td>
+<td>对话中的事实（客户 ID、订单、事件、约束等）</td>
+<td><code>/strategies/{memoryStrategyId}/actors/{actorId}/</code></td>
+<td>多条自然语言句子，使用对话语言</td>
+<td>至少 1 次 LLM + embedding</td>
+</tr>
+<tr>
+<td><code>userPreferenceMemoryStrategy</code></td>
+<td>用户明确或稳定的偏好（语言、回复风格、口味等），忽略一般事实</td>
+<td>同上</td>
+<td>多条自然语言句子</td>
+<td>同上</td>
+</tr>
+<tr>
+<td><code>summaryMemoryStrategy</code></td>
+<td>会话摘要：要点、已完成事项、未决问题</td>
+<td><code>/strategies/{memoryStrategyId}/actors/{actorId}/sessions/{sessionId}/</code></td>
+<td>每个 namespace <strong>一条</strong>滚动摘要，后续批次更新它</td>
+<td>1 次 LLM + embedding</td>
+</tr>
+<tr>
+<td><code>episodicMemoryStrategy</code></td>
+<td>一次交互的经过：情境、意图、行动、结果、经验</td>
+<td>同上（session 级）</td>
+<td>每个 session 一条 episode，后续批次合并更新</td>
+<td>1 次 LLM + embedding</td>
+</tr>
+<tr>
+<td>reflection（每个 <code>episodicMemoryStrategy</code> 都会执行，<code>reflectionConfiguration</code> 只决定写到哪里）</td>
+<td>跨会话的洞察（多个 episode 的共性和经验）</td>
+<td><code>reflectionConfiguration.namespaces</code>，缺省为 <code>/strategies/{memoryStrategyId}/actors/{actorId}/</code></td>
+<td>多条洞察，跳过与已有洞察完全相同的行</td>
+<td>再加 1 次 LLM</td>
+</tr>
+</tbody>
+</table></div>
+<div class="codeblock"><pre><code class="language-python">import boto3
+
+control = boto3.client(&quot;bedrock-agentcore-control&quot;, region_name=&quot;cn-northwest-1&quot;)
+control.create_memory(
+    name=&quot;CsAgentMemory&quot;,
+    eventExpiryDuration=30,
+    memoryStrategies=[
+        {&quot;semanticMemoryStrategy&quot;: {&quot;name&quot;: &quot;Facts&quot;, &quot;namespaces&quot;: [&quot;/users/{actorId}/facts&quot;]}},
+        {&quot;userPreferenceMemoryStrategy&quot;: {&quot;name&quot;: &quot;Preferences&quot;, &quot;namespaces&quot;: [&quot;/users/{actorId}/preferences&quot;]}},
+        {&quot;summaryMemoryStrategy&quot;: {&quot;name&quot;: &quot;Summary&quot;, &quot;namespaces&quot;: [&quot;/summaries/{actorId}/{sessionId}&quot;]}},
+        {&quot;episodicMemoryStrategy&quot;: {&quot;name&quot;: &quot;Episodes&quot;, &quot;namespaces&quot;: [&quot;/episodes/{actorId}/{sessionId}&quot;],
+                                    &quot;reflectionConfiguration&quot;: {&quot;namespaces&quot;: [&quot;/episodes/{actorId}&quot;]}}},
+    ],
+)
+</code></pre></div>
+<p><strong>namespace 模板</strong>：可用变量有 <code>{actorId}</code>、<code>{sessionId}</code>、<code>{memoryStrategyId}</code>（别名 <code>{strategyId}</code>），以及 CreateEvent 的 <code>extractionConfig.namespaceVariables</code> 传入的自定义变量；未知变量保留原文。namespace 里一定要带 <code>{actorId}</code>，否则不同用户的记录会写进同一个 namespace。summary 和 episodic 的模板应带 <code>{sessionId}</code>（每个 session 一条）；episodic 的模板不带 <code>{sessionId}</code> 时，每个批次追加一条 episode，不再合并。reflection 从 episode 模板推导出 actor 范围（截到 <code>{sessionId}</code> 之前，例如 <code>/episodes/alice/</code>），取该范围内最近 5 条 episode 生成洞察。</p>
+<p><strong>其他通用字段</strong>：<code>description</code> 保存并返回；<code>recordExpirySpecification.recordExpiryDurationDays</code> 设置长期记录的过期时间；<code>memoryRecordSchema</code> 只保存，不影响抽取。</p>
+<h3 id="自定义策略custommemorystrategy">自定义策略（<code>customMemoryStrategy</code>）</h3>
+<p>在某个内置策略的基础上，给模型追加指令，用来调整抽什么、不抽什么、用什么粒度。配置里<strong>只能有一个</strong> override：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>override</th>
+<th>基础策略</th>
+<th>可追加指令的阶段（<code>appendToPrompt</code>）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>semanticOverride</code></td>
+<td>semantic</td>
+<td><code>extraction</code>、<code>consolidation</code>（两段都追加到抽取指令后）</td>
+</tr>
+<tr>
+<td><code>userPreferenceOverride</code></td>
+<td>userPreference</td>
+<td><code>extraction</code>、<code>consolidation</code>（同上）</td>
+</tr>
+<tr>
+<td><code>summaryOverride</code></td>
+<td>summary</td>
+<td><code>consolidation</code></td>
+</tr>
+<tr>
+<td><code>episodicOverride</code></td>
+<td>episodic</td>
+<td><code>extraction</code>（episode）、<code>reflection</code>（洞察）；<code>consolidation</code> 只保存</td>
+</tr>
+</tbody>
+</table></div>
+<div class="codeblock"><pre><code class="language-python">control.update_memory(
+    memoryId=memory_id,
+    memoryStrategies={&quot;addMemoryStrategies&quot;: [{&quot;customMemoryStrategy&quot;: {
+        &quot;name&quot;: &quot;ProductFacts&quot;,
+        &quot;namespaces&quot;: [&quot;/users/{actorId}/products&quot;],
+        &quot;configuration&quot;: {&quot;semanticOverride&quot;: {
+            &quot;extraction&quot;: {&quot;appendToPrompt&quot;: &quot;只记录用户购买或咨询过的产品名称和型号；不要记录手机号、地址等个人信息。&quot;,
+                           &quot;modelId&quot;: &quot;unused&quot;},
+        }},
+    }}]},
+)
+</code></pre></div>
+<ul>
+<li><code>appendToPrompt</code> 追加在服务内置的抽取指令之后，内置指令负责输出格式（例如 episode 的五段结构），追加指令适合写范围、粒度、排除项和语言要求；</li>
+<li><code>modelId</code> 只保存不生效：所有策略统一使用部署时配置的 <code>LLM_MODEL</code>（原生 API 要求填这个字段，所以示例里随便填一个值）；</li>
+<li>修改已有策略用 UpdateMemory 的 <code>modifyMemoryStrategies</code>，<code>configuration</code> 按阶段传入，例如 <code>{"extraction": {"customExtractionConfiguration": {"semanticExtractionOverride": {"appendToPrompt": "…", "modelId": "…"}}}}</code>，只替换传入的阶段，其余保持不变；reflection 的 namespace 用 <code>{"reflection": {"episodicReflectionConfiguration": {"namespaces": [...]}}}</code> 修改；</li>
+<li>典型用途：不让工具返回的个人信息进入长期记忆、限定只记某一类事实、控制摘要长度或语言。</li>
+</ul>
+<h3 id="自管理策略selfmanagedconfiguration">自管理策略（<code>selfManagedConfiguration</code>）</h3>
+<p><code>customMemoryStrategy.configuration.selfManagedConfiguration</code> 的配置会保存并在 GetMemory 中返回，但<strong>服务不执行</strong>这个策略（worker 日志记一行 <code>strategy … is not executed by this service</code>）。需要完全自定义抽取逻辑时，在 agent 或业务后端里自己生成记录，用 BatchCreateMemoryRecords 写入指定 namespace，再用 RetrieveMemoryRecords 检索。</p>
+<h3 id="与原生的差异">与原生的差异</h3>
+<ul>
+<li>抽取 prompt 是本服务自己的实现，记录的措辞、条数和原生不会逐字一致；结果质量取决于所配置的 chat 模型；</li>
+<li>semantic / userPreference 由 mem0 抽取，只做新增，可能出现近似重复的记录，需要时用 BatchDeleteMemoryRecords 清理，或用 <code>appendToPrompt</code> 约束粒度；</li>
+<li>reflection 洞察在同一个抽取任务里紧接 episode 生成，比 episode 多一次模型调用，通常晚几秒到几十秒出现；</li>
+<li>实现细节（prompt、去抖、重试、按策略幂等）见 <a href="design-zh.html#worker">设计说明 · 抽取 worker</a>。</li>
+</ul>
+<h2 id="api"><span class="num">3</span>API 接口</h2>
+<p>21 个 Memory 操作全部实现：控制面 5 个，数据面 16 个（短期 6、长期 7、抽取任务 2、数据导入 1）。不提供 tag API（<code>TagResource</code> / <code>UntagResource</code> / <code>ListTagsForResource</code>）。"注意"一列只列调用方能感知到的行为；每个操作的参数、返回和错误见 <a href="#api-ref">API 参考</a>。</p>
 <p><strong>控制面（<code>bedrock-agentcore-control</code>，5 个）</strong></p>
 <div class="table-wrap"><table>
 <thead>
@@ -443,27 +630,27 @@ control = boto3.client(&quot;bedrock-agentcore-control&quot;, region_name=&quot;
 </thead>
 <tbody>
 <tr>
-<td>CreateMemory</td>
+<td><a href="#api-creatememory">CreateMemory</a></td>
 <td>✅</td>
-<td>同步完成，返回时已是 <code>ACTIVE</code>；重名返回 <code>ValidationException</code>（<code>create_or_get_memory</code> 依赖它回退为查询）；<code>encryptionKeyArn</code>、<code>memoryExecutionRoleArn</code>、<code>tags</code>、<code>streamDeliveryResources</code> 只保存不生效；self-managed 策略只保存不执行</td>
+<td>同步完成，返回时已是 <code>ACTIVE</code>；重名返回 <code>ValidationException</code>（<code>create_or_get_memory</code> 依赖它回退为查询）；<code>encryptionKeyArn</code>、<code>memoryExecutionRoleArn</code>、<code>tags</code>、<code>indexedKeys</code>、<code>namespaceKeys</code>、<code>streamDeliveryResources</code> 只保存不生效；self-managed 策略只保存不执行</td>
 </tr>
 <tr>
-<td>GetMemory</td>
+<td><a href="#api-getmemory">GetMemory</a></td>
 <td>✅</td>
 <td>—</td>
 </tr>
 <tr>
-<td>UpdateMemory</td>
+<td><a href="#api-updatememory">UpdateMemory</a></td>
 <td>✅</td>
-<td>同步完成；支持增删改策略、<code>indexedKeys</code>、<code>namespaceKeys</code>、<code>eventExpiryDuration</code></td>
+<td>同步完成；支持增删改策略（修改策略配置按阶段替换）、<code>eventExpiryDuration</code>；<code>addIndexedKeys</code>、<code>namespaceKeys</code> 只保存</td>
 </tr>
 <tr>
-<td>DeleteMemory</td>
+<td><a href="#api-deletememory">DeleteMemory</a></td>
 <td>✅</td>
 <td>同步删除，返回 <code>DELETING</code>：事件随 memory 一起删除；长期记录尽力删除，失败时服务只记 warning 日志，可能残留</td>
 </tr>
 <tr>
-<td>ListMemories</td>
+<td><a href="#api-listmemories">ListMemories</a></td>
 <td>✅</td>
 <td>偏移分页</td>
 </tr>
@@ -480,32 +667,32 @@ control = boto3.client(&quot;bedrock-agentcore-control&quot;, region_name=&quot;
 </thead>
 <tbody>
 <tr>
-<td>CreateEvent</td>
+<td><a href="#api-createevent">CreateEvent</a></td>
 <td>✅</td>
 <td>支持 <code>clientToken</code>、分支、事件 metadata、<code>extractionMode=SKIP</code>；只有含 <code>conversational</code> 的事件触发抽取</td>
 </tr>
 <tr>
-<td>GetEvent</td>
+<td><a href="#api-getevent">GetEvent</a></td>
 <td>✅</td>
 <td>过期事件返回 404</td>
 </tr>
 <tr>
-<td>DeleteEvent</td>
+<td><a href="#api-deleteevent">DeleteEvent</a></td>
 <td>✅</td>
 <td>同上</td>
 </tr>
 <tr>
-<td>ListEvents</td>
+<td><a href="#api-listevents">ListEvents</a></td>
 <td>✅</td>
-<td>新到旧；<code>filter.eventMetadata</code> 只支持 <code>EXISTS</code> / <code>NOT_EXISTS</code> / <code>EQUALS_TO</code></td>
+<td>新到旧；<code>filter.eventMetadata</code> 支持 <code>EXISTS</code> / <code>NOT_EXISTS</code> / <code>EQUALS_TO</code>；<code>filter.branch</code> 支持 <code>includeParentBranches</code></td>
 </tr>
 <tr>
-<td>ListSessions</td>
+<td><a href="#api-listsessions">ListSessions</a></td>
 <td>✅</td>
 <td>按 session 首次写入时间排序</td>
 </tr>
 <tr>
-<td>ListActors</td>
+<td><a href="#api-listactors">ListActors</a></td>
 <td>✅</td>
 <td>—</td>
 </tr>
@@ -522,37 +709,37 @@ control = boto3.client(&quot;bedrock-agentcore-control&quot;, region_name=&quot;
 </thead>
 <tbody>
 <tr>
-<td>RetrieveMemoryRecords</td>
+<td><a href="#api-retrievememoryrecords">RetrieveMemoryRecords</a></td>
 <td>✅</td>
-<td>一次返回 <code>topK</code> 条（缺省 10），不分页；<code>score</code> 是余弦相似度，分布取决于 embedding 模型；<code>namespace</code> 默认按字符前缀匹配，<code>namespacePath</code> 按层级匹配</td>
+<td>一次返回 <code>topK</code> 条（缺省 10），不分页；<code>score</code> 是 mem0 的混合相关度（余弦相似度，有关键词命中时与 BM25 平均），分布取决于 embedding 模型；<code>namespace</code> 默认按字符前缀匹配，<code>namespacePath</code> 按层级匹配</td>
 </tr>
 <tr>
-<td>ListMemoryRecords</td>
+<td><a href="#api-listmemoryrecords">ListMemoryRecords</a></td>
 <td>✅</td>
 <td>偏移分页（新到旧，顺序稳定）</td>
 </tr>
 <tr>
-<td>GetMemoryRecord</td>
+<td><a href="#api-getmemoryrecord">GetMemoryRecord</a></td>
 <td>✅</td>
 <td>—</td>
 </tr>
 <tr>
-<td>DeleteMemoryRecord</td>
+<td><a href="#api-deletememoryrecord">DeleteMemoryRecord</a></td>
 <td>✅</td>
 <td>—</td>
 </tr>
 <tr>
-<td>BatchCreateMemoryRecords</td>
+<td><a href="#api-batchcreatememoryrecords">BatchCreateMemoryRecords</a></td>
 <td>✅</td>
 <td>单条失败不影响整批，失败项带 <code>errorCode</code> / <code>errorMessage</code></td>
 </tr>
 <tr>
-<td>BatchUpdateMemoryRecords</td>
+<td><a href="#api-batchupdatememoryrecords">BatchUpdateMemoryRecords</a></td>
 <td>✅</td>
 <td>同上</td>
 </tr>
 <tr>
-<td>BatchDeleteMemoryRecords</td>
+<td><a href="#api-batchdeletememoryrecords">BatchDeleteMemoryRecords</a></td>
 <td>✅</td>
 <td>同上</td>
 </tr>
@@ -569,12 +756,12 @@ control = boto3.client(&quot;bedrock-agentcore-control&quot;, region_name=&quot;
 </thead>
 <tbody>
 <tr>
-<td>ListMemoryExtractionJobs</td>
+<td><a href="#api-listmemoryextractionjobs">ListMemoryExtractionJobs</a></td>
 <td>⚠️ 部分</td>
 <td>只返回 FAILED 任务</td>
 </tr>
 <tr>
-<td>StartMemoryExtractionJob</td>
+<td><a href="#api-startmemoryextractionjob">StartMemoryExtractionJob</a></td>
 <td>⚠️ 部分</td>
 <td>只能重跑 FAILED 任务，不能临时发起一次抽取</td>
 </tr>
@@ -591,13 +778,13 @@ control = boto3.client(&quot;bedrock-agentcore-control&quot;, region_name=&quot;
 </thead>
 <tbody>
 <tr>
-<td>IngestData</td>
+<td><a href="#api-ingestdata">IngestData</a></td>
 <td>✅</td>
 <td><code>POST /memories/{memoryId}/ingest</code>，返回 202 和 <code>sessionId</code>（不传时生成 UUID）。内容只进长期抽取，<strong>不存事件</strong>，ListActors / ListSessions / ListEvents 看不到；<code>payload</code> 支持 <code>conversational</code> 和 <code>json</code>（<code>json</code> 以文本形式交给策略）；<code>contentTimestamp</code> 必填；<code>clientToken</code> 幂等（同一 token 返回第一次的 <code>sessionId</code>，有效期等于任务保留期，DONE 任务约 1 天后清理）；单独作为一个抽取任务，不与该 session 的 CreateEvent 合并去抖；memory 没有策略时什么都不抽取，但仍返回 <code>sessionId</code></td>
 </tr>
 </tbody>
 </table></div>
-<p><strong>授权模型</strong>：API Gateway 用 IAM 判断调用方能否调用这个 API（资源策略 + 调用方的 <code>execute-api:Invoke</code>），粒度是整个 API：<code>bedrock-agentcore:*</code> 的权限不生效，被放行的调用方可以访问所有 memory。memory 内按 actorId 隔离，而 actorId 由调用方传入，所以 actorId 必须由可信后端根据已验证的身份填写（见 <a href="design.html#security">设计说明 · 安全</a>）。</p>
+<p><strong>授权模型</strong>：API Gateway 用 IAM 判断调用方能否调用这个 API（资源策略；调用方的 <code>execute-api:Invoke</code> 身份策略建议加上，跨账号时必须有），粒度是整个 API：<code>bedrock-agentcore:*</code> 的权限不生效，被放行的调用方可以访问所有 memory。memory 内按 actorId 隔离，而 actorId 由调用方传入，所以 actorId 必须由可信后端根据已验证的身份填写（见 <a href="design-zh.html#security">设计说明 · 安全</a>）。</p>
 <div class="callout warn"><b>Memory 的 API 要用 Python 调，不能用 AWS CLI</b>
 <p><code>aws bedrock-agentcore ...</code>、<code>aws bedrock-agentcore-control create-memory</code> 这类 <strong>Memory 命令</strong>在中国区会失败：AWS CLI 会把请求发给中国区原生的 AgentCore 端点，而原生端点没有 Memory。</p>
 <p>能把请求转到自建 Memory 服务的是 <code>agentcore-cn</code> 这个 Python 包，它只对<strong>装了它的 Python 环境</strong>生效；AWS CLI v2 自带一套独立的 Python 运行环境，装不进这个包。所以：</p>
@@ -638,7 +825,7 @@ resp = data.create_event(
 # resp ≈ {&quot;memoryRecordSummaries&quot;: [
 #     {&quot;memoryRecordId&quot;: &quot;mem-&lt;uuid&gt;&quot;, &quot;content&quot;: {&quot;text&quot;: &quot;用户的客户 ID 是 C-1001&quot;},
 #      &quot;memoryStrategyId&quot;: &quot;CsAgentMemory_Semantic-&lt;10 位字母数字&gt;&quot;, &quot;namespaces&quot;: [&quot;/users/alice/facts&quot;],
-#      &quot;createdAt&quot;: datetime(...), &quot;score&quot;: &lt;余弦相似度，0–1&gt;}, ...]}
+#      &quot;createdAt&quot;: datetime(...), &quot;score&quot;: &lt;相关度，0–1&gt;}, ...]}
 </code></pre></div>
 <p>按分数从高到低，最多 <code>topK</code> 条，不分页。<code>namespace</code> 是字符前缀：<code>/users/alice</code> 会同时命中 <code>/users/alice/facts</code> 和 <code>/users/alice/preferences</code>（也会命中 <code>/users/alice2/...</code>，需要严格按路径时用 <code>namespacePath</code>）。</p>
 <p><strong>ListMemoryRecords：列出一个 namespace 下的全部记录</strong></p>
@@ -660,7 +847,1681 @@ resp = data.create_event(
 # resp ≈ {&quot;sessionId&quot;: &quot;import-crm-001&quot;}   # HTTP 202；抽取异步进行
 </code></pre></div>
 <p><strong>什么时候用</strong>：要把历史对话、CRM 资料等导入长期记忆，又不想让它们出现在短期记忆里（ListActors / ListSessions / ListEvents 都看不到，也不会被 agent 当成会话历史加载）。memory 必须配置了策略才会抽取；策略按 namespace 模板（可用 <code>extractionConfig.namespaceVariables</code> 替换变量）生成记录，之后用 RetrieveMemoryRecords / ListMemoryRecords 读取，通常十几秒后出现。</p>
-<h2 id="sample"><span class="num">3</span>Sample：客服 agent</h2>
+<h3 id="api-ref">API 参考</h3>
+<p>21 个 Memory 操作都通过 boto3 调用：控制面 5 个用 <code>bedrock-agentcore-control</code> 客户端，数据面 16 个用 <code>bedrock-agentcore</code> 客户端，前提是已安装 <code>agentcore-cn</code> 并设置 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code>（见 <a href="#usage">调用方式</a>）。请求和返回的结构与 boto3 文档中的定义相同。本节逐个列出各操作的参数，以及本服务对每个参数的实际处理：取值范围、缺省值、只保存不生效的字段，以及与原生 AgentCore Memory 的差异。</p>
+<p><strong>通用约定</strong></p>
+<ul>
+<li><strong>memoryId</strong>：控制面和数据面操作都可以传 memory id，也可以传完整 ARN（<code>arn:aws-cn:bedrock-agentcore:&lt;region&gt;:&lt;account-id&gt;:memory/&lt;memoryId&gt;</code>）。</li>
+<li><strong>时间戳</strong>：请求中传 <code>datetime</code>，返回值也是 <code>datetime</code>。</li>
+<li><strong>分页</strong>：<code>maxResults</code> 取 1–100，ListMemories 缺省 10，其余缺省 20；<code>nextToken</code> 原样回传，只有还有更多结果时才返回。RetrieveMemoryRecords 不分页。</li>
+<li><strong>clientToken</strong>：未传时 botocore 会自动生成。CreateMemory、CreateEvent、IngestData 用它做幂等，其余操作忽略它。</li>
+<li><strong>客户端校验</strong>：botocore 发送前会校验必填参数、类型和最小值，不校验最大值和正则，所以下文列出的 ValidationException 主要来自超出上限的取值和服务自己的额外校验。</li>
+<li><strong>错误</strong>：响应带 <code>x-amzn-ErrorType</code> 头，botocore 映射为同名的 <code>ClientError</code>。服务只返回三种错误：<code>ValidationException</code>（400）、<code>ResourceNotFoundException</code>（404）和 <code>ServiceException</code>（500，未捕获的异常，例如模型或 embedding 端点调用失败）。请求体不是合法 JSON 时一律返回 ValidationException。服务不返回 <code>ConflictException</code>、<code>ServiceQuotaExceededException</code>、<code>ThrottledException</code>。SigV4 签名或授权失败的 403 由 API Gateway 返回，不经过服务；超过 API Gateway stage 限流（部署默认 200 请求/秒、突发 400）时由 API Gateway 返回 429；服务处理超过 API Gateway 的集成超时（29 秒）时返回 504。并发地用同一个名字（CreateMemory）或同一个 <code>clientToken</code> 发请求时，后到的请求可能返回 ServiceException，重试即可得到正常结果。</li>
+</ul>
+<h3 id="api-ref-control">控制面（<code>bedrock-agentcore-control</code>）</h3>
+<h4 id="api-creatememory">CreateMemory</h4>
+<p>创建 memory 资源及其策略。boto3 方法 <code>create_memory</code>，路由 <code>POST /memories/create</code>，成功返回 202。</p>
+<p><strong>请求参数</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>string</td>
+<td>是</td>
+<td>必须匹配 <code>[a-zA-Z][a-zA-Z0-9_]{0,47}</code>；同名 memory 已存在时返回 ValidationException</td>
+</tr>
+<tr>
+<td><code>eventExpiryDuration</code></td>
+<td>integer</td>
+<td>是</td>
+<td>短期事件的保留天数，取 3–365；按 <code>eventTimestamp</code> 计算，到期的事件立即不可见，之后由 housekeeping 物理删除；不影响长期记录</td>
+</tr>
+<tr>
+<td><code>memoryStrategies[]</code></td>
+<td>list</td>
+<td>否</td>
+<td>每项恰好包含一个成员：<code>semanticMemoryStrategy</code>、<code>summaryMemoryStrategy</code>、<code>userPreferenceMemoryStrategy</code>、<code>episodicMemoryStrategy</code> 或 <code>customMemoryStrategy</code>；不传时只有短期记忆</td>
+</tr>
+<tr>
+<td><code>memoryStrategies[].&lt;成员&gt;</code></td>
+<td>dict</td>
+<td>—</td>
+<td><code>name</code>（必填，格式同 memory 名）、<code>description</code>、<code>namespaces</code> / <code>namespaceTemplates</code>（namespace 模板，缺省值和可用变量见 <a href="#strategies">记忆策略</a>）、<code>recordExpirySpecification.recordExpiryDurationDays</code>（该策略之后写入的长期记录的过期天数）、<code>memoryRecordSchema</code>（只保存）。episodic 另有 <code>reflectionConfiguration{namespaces}</code>；custom 另有 <code>configuration</code>，必须恰好包含一个 override（<code>semanticOverride</code> / <code>summaryOverride</code> / <code>userPreferenceOverride</code> / <code>episodicOverride</code>，其中 <code>appendToPrompt</code> 生效、<code>modelId</code> 只保存）或 <code>selfManagedConfiguration</code>（只保存，不执行）</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>string</td>
+<td>否</td>
+<td>保存并返回</td>
+</tr>
+<tr>
+<td><code>clientToken</code></td>
+<td>string</td>
+<td>否</td>
+<td>幂等：同一 token 直接返回第一次创建的 memory，不比较其他参数</td>
+</tr>
+<tr>
+<td><code>encryptionKeyArn</code></td>
+<td>string</td>
+<td>否</td>
+<td>只保存不生效（数据存储使用 Aurora 存储加密，AWS 托管密钥）</td>
+</tr>
+<tr>
+<td><code>memoryExecutionRoleArn</code></td>
+<td>string</td>
+<td>否</td>
+<td>只保存不生效</td>
+</tr>
+<tr>
+<td><code>indexedKeys[]</code></td>
+<td>list</td>
+<td>否</td>
+<td><code>{key, type}</code>；只保存并返回，记录的 metadata 过滤不要求键已声明</td>
+</tr>
+<tr>
+<td><code>namespaceKeys[]</code></td>
+<td>list</td>
+<td>否</td>
+<td><code>{key, validation{allowedValues, regexPattern}}</code>；只保存并返回，不用于校验 <code>namespaceVariables</code></td>
+</tr>
+<tr>
+<td><code>streamDeliveryResources</code></td>
+<td>dict</td>
+<td>否</td>
+<td>只保存，不投递</td>
+</tr>
+<tr>
+<td><code>tags</code></td>
+<td>dict</td>
+<td>否</td>
+<td>只保存，不返回；服务不提供 tag API</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>返回</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memory.id</code></td>
+<td><code>&lt;name&gt;-&lt;10 位字母数字&gt;</code></td>
+</tr>
+<tr>
+<td><code>memory.arn</code></td>
+<td><code>arn:aws-cn:bedrock-agentcore:&lt;region&gt;:&lt;account-id&gt;:memory/&lt;id&gt;</code></td>
+</tr>
+<tr>
+<td><code>memory.status</code></td>
+<td>直接为 <code>ACTIVE</code></td>
+</tr>
+<tr>
+<td><code>memory.name</code>、<code>description</code>、<code>eventExpiryDuration</code></td>
+<td>与请求一致；<code>description</code> 传了才返回</td>
+</tr>
+<tr>
+<td><code>memory.createdAt</code>、<code>updatedAt</code></td>
+<td>服务生成的时间</td>
+</tr>
+<tr>
+<td><code>memory.strategies[]</code></td>
+<td><code>strategyId</code>（<code>&lt;策略名&gt;-&lt;10 位字母数字&gt;</code>）、<code>name</code>、<code>type</code>（<code>SEMANTIC</code> / <code>SUMMARIZATION</code> / <code>USER_PREFERENCE</code> / <code>EPISODIC</code> / <code>CUSTOM</code>）、<code>status</code>（<code>ACTIVE</code>）、<code>namespaces</code> 与 <code>namespaceTemplates</code>（两者相同）、<code>configuration</code>（custom 策略的 <code>type</code> 为 <code>SEMANTIC_OVERRIDE</code> 等或 <code>SELF_MANAGED</code>；带 reflection 的 episodic 策略为 <code>EPISODIC_OVERRIDE</code>）、<code>recordExpiryDurationDays</code>、<code>createdAt</code> / <code>updatedAt</code></td>
+</tr>
+<tr>
+<td><code>memory.encryptionKeyArn</code>、<code>memoryExecutionRoleArn</code>、<code>indexedKeys</code>、<code>namespaceKeys</code>、<code>streamDeliveryResources</code></td>
+<td>请求中传了才返回</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>错误</strong></p>
+<ul>
+<li>ValidationException：缺少 <code>name</code> 或 <code>eventExpiryDuration</code>；<code>name</code> 格式不符；<code>eventExpiryDuration</code> 不在 3–365 之间；名称重复；策略成员不受支持或策略名不合法；custom 策略的 <code>configuration</code> 中既没有 override 也没有 <code>selfManagedConfiguration</code>。</li>
+<li>ServiceException。</li>
+</ul>
+<p><strong>与原生的差异</strong></p>
+<ul>
+<li>同步完成，返回时已是 <code>ACTIVE</code>，原生是异步创建（<code>CREATING</code> → <code>ACTIVE</code>）；<code>create_memory_and_wait</code> 第一次轮询就会返回。</li>
+<li><code>eventExpiryDuration</code> 上限为 365 天，原生 API 允许到 3650 天。</li>
+</ul>
+<h4 id="api-getmemory">GetMemory</h4>
+<p>读取 memory 的配置和策略。boto3 方法 <code>get_memory</code>，路由 <code>GET /memories/{memoryId}/details</code>，成功返回 200。</p>
+<p><strong>请求参数</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>view</code></td>
+<td>string</td>
+<td>否</td>
+<td>忽略</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>返回</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memory</code></td>
+<td>与 CreateMemory 返回的 <code>memory</code> 相同；不包含 <code>failureReason</code>、<code>managedByResourceArn</code></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>错误</strong></p>
+<ul>
+<li>ResourceNotFoundException：memory 不存在。</li>
+<li>ServiceException。</li>
+</ul>
+<h4 id="api-updatememory">UpdateMemory</h4>
+<p>修改 memory 的策略、事件保留期和其他配置。boto3 方法 <code>update_memory</code>，路由 <code>PUT /memories/{memoryId}/update</code>，成功返回 202。</p>
+<p><strong>请求参数</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>memoryStrategies.addMemoryStrategies[]</code></td>
+<td>list</td>
+<td>否</td>
+<td>写法与 CreateMemory 的 <code>memoryStrategies[]</code> 相同，新策略会分配新的 <code>strategyId</code></td>
+</tr>
+<tr>
+<td><code>memoryStrategies.modifyMemoryStrategies[]</code></td>
+<td>list</td>
+<td>否</td>
+<td><code>memoryStrategyId</code>（必填，不存在时返回 ValidationException）、<code>description</code>、<code>namespaces</code> / <code>namespaceTemplates</code>（整体替换）、<code>memoryRecordSchema</code>、<code>recordExpirySpecification.recordExpiryDurationDays</code>（只影响之后写入的记录，<code>action</code> 不生效）、<code>configuration</code>（见下一行）</td>
+</tr>
+<tr>
+<td><code>memoryStrategies.modifyMemoryStrategies[].configuration</code></td>
+<td>dict</td>
+<td>否</td>
+<td>按阶段修改：<code>extraction</code>（<code>customExtractionConfiguration</code>）、<code>consolidation</code>（<code>customConsolidationConfiguration</code>）、<code>reflection</code>（<code>episodicReflectionConfiguration</code> 或 <code>customReflectionConfiguration</code>），传入的阶段整段替换，未传的阶段保持不变；<code>selfManagedConfiguration</code> 只能用于 self-managed 的 custom 策略（整段替换）</td>
+</tr>
+<tr>
+<td><code>memoryStrategies.deleteMemoryStrategies[]</code></td>
+<td>list</td>
+<td>否</td>
+<td><code>{memoryStrategyId}</code>；不存在的 id 直接忽略；该策略已生成的长期记录保留</td>
+</tr>
+<tr>
+<td><code>eventExpiryDuration</code></td>
+<td>integer</td>
+<td>否</td>
+<td>取 3–365；生效后立即按新期限判断已有事件是否可见</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>string</td>
+<td>否</td>
+<td>传了才更新</td>
+</tr>
+<tr>
+<td><code>memoryExecutionRoleArn</code></td>
+<td>string</td>
+<td>否</td>
+<td>只保存</td>
+</tr>
+<tr>
+<td><code>addIndexedKeys[]</code></td>
+<td>list</td>
+<td>否</td>
+<td>追加到 <code>indexedKeys</code>（不去重），只保存</td>
+</tr>
+<tr>
+<td><code>namespaceKeys[]</code></td>
+<td>list</td>
+<td>否</td>
+<td>整体替换，只保存</td>
+</tr>
+<tr>
+<td><code>streamDeliveryResources</code></td>
+<td>dict</td>
+<td>否</td>
+<td>整体替换，只保存</td>
+</tr>
+<tr>
+<td><code>clientToken</code></td>
+<td>string</td>
+<td>否</td>
+<td>忽略</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>返回</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memory</code></td>
+<td>更新后的 memory，结构同 GetMemory；<code>status</code> 为 <code>ACTIVE</code></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>错误</strong></p>
+<ul>
+<li>ValidationException：<code>modifyMemoryStrategies</code> 中的 <code>memoryStrategyId</code> 不存在；对 self-managed 以外的策略（包括内置策略）传 <code>selfManagedConfiguration</code>，或对 self-managed 策略传 <code>extraction</code> 等阶段；新增的策略不合法（与 CreateMemory 的校验相同）；<code>eventExpiryDuration</code> 不在 3–365 之间。</li>
+<li>ResourceNotFoundException：memory 不存在。</li>
+<li>ServiceException。</li>
+</ul>
+<p><strong>与原生的差异</strong></p>
+<ul>
+<li>同步完成，返回时修改已经生效。</li>
+</ul>
+<h4 id="api-deletememory">DeleteMemory</h4>
+<p>删除 memory 及其全部数据。boto3 方法 <code>delete_memory</code>，路由 <code>DELETE /memories/{memoryId}/delete</code>，成功返回 202。</p>
+<p><strong>请求参数</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>clientToken</code></td>
+<td>string</td>
+<td>否</td>
+<td>忽略</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>返回</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryId</code></td>
+<td>被删除的 memory id</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td><code>DELETING</code>；实际删除已经同步完成，之后再调用 GetMemory 会返回 404</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>错误</strong></p>
+<ul>
+<li>ResourceNotFoundException：memory 不存在。</li>
+<li>ServiceException。</li>
+</ul>
+<p><strong>与原生的差异</strong></p>
+<ul>
+<li>同步删除：事件和抽取任务随 memory 一起删除。长期记录只是尽力删除，删除失败时服务只记一条 warning 日志，请求仍然成功，可能残留记录。</li>
+</ul>
+<h4 id="api-listmemories">ListMemories</h4>
+<p>列出 memory。boto3 方法 <code>list_memories</code>，路由 <code>POST /memories/</code>，成功返回 200。</p>
+<p><strong>请求参数</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>maxResults</code></td>
+<td>integer</td>
+<td>否</td>
+<td>取 1–100，缺省 10</td>
+</tr>
+<tr>
+<td><code>nextToken</code></td>
+<td>string</td>
+<td>否</td>
+<td>偏移分页</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>返回</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memories[]</code></td>
+<td><code>arn</code>、<code>id</code>、<code>status</code>、<code>createdAt</code>、<code>updatedAt</code>，按创建时间从早到晚排列。返回部署内的全部 memory，因为授权粒度是整个 API</td>
+</tr>
+<tr>
+<td><code>nextToken</code></td>
+<td>还有更多结果时返回</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>错误</strong></p>
+<ul>
+<li>ValidationException：<code>maxResults</code> 不在 1–100 之间；<code>nextToken</code> 无效。</li>
+<li>ServiceException。</li>
+</ul>
+<h3 id="api-ref-short-term">短期记忆（<code>bedrock-agentcore</code>）</h3>
+<h4 id="api-createevent">CreateEvent</h4>
+<p>写入一个事件（一轮对话或一份状态快照）。memory 配置了策略时，含 <code>conversational</code> 内容的事件会触发长期抽取。boto3 方法 <code>create_event</code>，路由 <code>POST /memories/{memoryId}/events</code>，成功返回 201。</p>
+<p><strong>请求参数</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数，可以是 id 或 ARN</td>
+</tr>
+<tr>
+<td><code>actorId</code></td>
+<td>string</td>
+<td>是</td>
+<td>原样保存。actor 之间的隔离依赖这个值，应由可信后端根据已验证的身份填写</td>
+</tr>
+<tr>
+<td><code>sessionId</code></td>
+<td>string</td>
+<td>否</td>
+<td>缺省时生成 <code>session-&lt;32 位十六进制&gt;</code></td>
+</tr>
+<tr>
+<td><code>eventTimestamp</code></td>
+<td>datetime</td>
+<td>是</td>
+<td>事件时间，决定 <code>eventId</code>、ListEvents 中的顺序和过期判断</td>
+</tr>
+<tr>
+<td><code>payload[]</code></td>
+<td>list</td>
+<td>是</td>
+<td>至少 1 项，每项恰好包含一个成员：<code>conversational{content.text, role}</code>（<code>role</code> 为 <code>USER</code> / <code>ASSISTANT</code> / <code>TOOL</code> / <code>OTHER</code>，触发抽取）；<code>blob</code>（任意 JSON 文档，不参与抽取）；<code>json{content}</code>（单独存在时不触发抽取，同一事件含 <code>conversational</code> 时以文本形式一起交给策略）。以 JSONB 原样存储、原样返回</td>
+</tr>
+<tr>
+<td><code>branch</code></td>
+<td>dict</td>
+<td>否</td>
+<td><code>{name, rootEventId}</code>；<code>rootEventId</code> 必须是同一 session 中已有的事件</td>
+</tr>
+<tr>
+<td><code>metadata</code></td>
+<td>dict</td>
+<td>否</td>
+<td><code>{&lt;key&gt;: {stringValue}}</code>；原样保存，可在 ListEvents 中过滤</td>
+</tr>
+<tr>
+<td><code>extractionMode</code></td>
+<td>string</td>
+<td>否</td>
+<td><code>SKIP</code>：只保存事件，不做抽取</td>
+</tr>
+<tr>
+<td><code>extractionConfig.namespaceVariables</code></td>
+<td>dict</td>
+<td>否</td>
+<td>自定义 namespace 变量，用来替换策略模板中的 <code>{&lt;变量名&gt;}</code>；不按 <code>namespaceKeys</code> 校验</td>
+</tr>
+<tr>
+<td><code>clientToken</code></td>
+<td>string</td>
+<td>否</td>
+<td>在同一 memory 内幂等：同一 token 直接返回第一次写入的事件</td>
+</tr>
+</tbody>
+</table></div>
+<p>抽取是异步的：最后一个事件写入约 5 秒后（去抖窗口）由 worker 执行，同一 actor + session 在窗口内的连续事件合并为一个抽取任务。</p>
+<p><strong>返回</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>event.memoryId</code></td>
+<td>memory id（不是 ARN）</td>
+</tr>
+<tr>
+<td><code>event.actorId</code>、<code>sessionId</code>、<code>eventTimestamp</code></td>
+<td>与请求一致，<code>sessionId</code> 可能是服务生成的</td>
+</tr>
+<tr>
+<td><code>event.eventId</code></td>
+<td><code>&lt;13 位毫秒时间戳&gt;#&lt;8 位十六进制&gt;</code></td>
+</tr>
+<tr>
+<td><code>event.payload</code></td>
+<td>原样返回</td>
+</tr>
+<tr>
+<td><code>event.branch</code>、<code>event.metadata</code></td>
+<td>请求中传了才返回</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>错误</strong></p>
+<ul>
+<li>ValidationException：缺少 <code>actorId</code>、<code>eventTimestamp</code> 或 <code>payload</code>，或者 <code>payload</code> 是空列表；某个 payload 项没有恰好包含 <code>conversational</code> / <code>blob</code> / <code>json</code> 中的一个；<code>eventTimestamp</code> 无法解析；<code>rootEventId</code> 不在该 session 中。</li>
+<li>ResourceNotFoundException：memory 不存在。</li>
+<li>ServiceException。</li>
+</ul>
+<p><strong>与原生的差异</strong></p>
+<ul>
+<li><code>payload</code> 为空列表时返回 ValidationException，而 botocore 服务模型允许 0 项。</li>
+</ul>
+<h4 id="api-getevent">GetEvent</h4>
+<p>读取一个事件。boto3 方法 <code>get_event</code>，路由 <code>GET /memories/{memoryId}/actor/{actorId}/sessions/{sessionId}/events/{eventId}</code>，成功返回 200。</p>
+<p><strong>请求参数</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>actorId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>sessionId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>eventId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数；事件必须属于上面的 actor 和 session</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>返回</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>event</code></td>
+<td>结构同 CreateEvent 返回的 <code>event</code></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>错误</strong></p>
+<ul>
+<li>ResourceNotFoundException：memory 不存在；事件不存在、不属于该 actor 或 session，或者已经过期（<code>eventTimestamp</code> 早于 <code>eventExpiryDuration</code> 天前）。</li>
+<li>ServiceException。</li>
+</ul>
+<h4 id="api-deleteevent">DeleteEvent</h4>
+<p>删除一个事件。boto3 方法 <code>delete_event</code>，路由 <code>DELETE /memories/{memoryId}/actor/{actorId}/sessions/{sessionId}/events/{eventId}</code>，成功返回 200。</p>
+<p><strong>请求参数</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>actorId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>sessionId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>eventId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>返回</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>eventId</code></td>
+<td>被删除的事件 id。事件被物理删除，已从它抽取出的长期记录不受影响</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>错误</strong></p>
+<ul>
+<li>ResourceNotFoundException：与 GetEvent 相同，已过期的事件也返回 404。</li>
+<li>ServiceException。</li>
+</ul>
+<h4 id="api-listevents">ListEvents</h4>
+<p>列出一个 session 中的事件。boto3 方法 <code>list_events</code>，路由 <code>POST /memories/{memoryId}/actor/{actorId}/sessions/{sessionId}</code>，成功返回 200。</p>
+<p><strong>请求参数</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>actorId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>sessionId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>includePayloads</code></td>
+<td>boolean</td>
+<td>否</td>
+<td>缺省为 true；为 false 时 <code>payload</code> 返回空列表</td>
+</tr>
+<tr>
+<td><code>filter.branch</code></td>
+<td>dict</td>
+<td>否</td>
+<td><code>{name, includeParentBranches}</code>。<code>name="main"</code> 表示主干（没有分支的事件）；<code>includeParentBranches=true</code> 时还返回父分支在分叉点（含）之前的事件。不传时返回所有分支的事件</td>
+</tr>
+<tr>
+<td><code>filter.eventMetadata[]</code></td>
+<td>list</td>
+<td>否</td>
+<td><code>{left.metadataKey, operator, right.metadataValue.stringValue}</code>；<code>operator</code> 取 <code>EXISTS</code> / <code>NOT_EXISTS</code> / <code>EQUALS_TO</code>，与原生 API 的取值范围一致；多个条件之间取交集</td>
+</tr>
+<tr>
+<td><code>maxResults</code></td>
+<td>integer</td>
+<td>否</td>
+<td>取 1–100，缺省 20</td>
+</tr>
+<tr>
+<td><code>nextToken</code></td>
+<td>string</td>
+<td>否</td>
+<td>键集分页（按 <code>eventTimestamp</code> + <code>eventId</code>），翻页顺序稳定</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>返回</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>events[]</code></td>
+<td>结构同 CreateEvent 返回的 <code>event</code>，按 <code>eventTimestamp</code> 从新到旧排列（时间相同时按 <code>eventId</code>）。不包含已过期的事件；actor 或 session 不存在时返回空列表</td>
+</tr>
+<tr>
+<td><code>nextToken</code></td>
+<td>还有更多结果时返回</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>错误</strong></p>
+<ul>
+<li>ValidationException：<code>maxResults</code> 不在 1–100 之间；<code>nextToken</code> 无效；metadata 运算符不受支持。</li>
+<li>ResourceNotFoundException：memory 不存在。</li>
+<li>ServiceException。</li>
+</ul>
+<h4 id="api-listsessions">ListSessions</h4>
+<p>列出一个 actor 的 session。boto3 方法 <code>list_sessions</code>，路由 <code>POST /memories/{memoryId}/actor/{actorId}/sessions</code>，成功返回 200。</p>
+<p><strong>请求参数</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>actorId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>filter.eventFilter</code></td>
+<td>string</td>
+<td>否</td>
+<td>忽略；始终只返回还有未过期事件的 session（效果等同于 <code>HAS_EVENTS</code>）</td>
+</tr>
+<tr>
+<td><code>maxResults</code></td>
+<td>integer</td>
+<td>否</td>
+<td>取 1–100，缺省 20</td>
+</tr>
+<tr>
+<td><code>nextToken</code></td>
+<td>string</td>
+<td>否</td>
+<td>偏移分页</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>返回</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sessionSummaries[]</code></td>
+<td><code>sessionId</code>、<code>actorId</code>、<code>createdAt</code>。<code>createdAt</code> 是该 session 第一个事件的写入时间，不是 <code>eventTimestamp</code>；按 <code>createdAt</code> 从新到旧排列。actor 没有事件时返回空列表，只做过 IngestData 的 actor 也是如此</td>
+</tr>
+<tr>
+<td><code>nextToken</code></td>
+<td>还有更多结果时返回</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>错误</strong></p>
+<ul>
+<li>ValidationException：<code>maxResults</code> 不在 1–100 之间；<code>nextToken</code> 无效。</li>
+<li>ResourceNotFoundException：memory 不存在。</li>
+<li>ServiceException。</li>
+</ul>
+<h4 id="api-listactors">ListActors</h4>
+<p>列出 memory 中的 actor。boto3 方法 <code>list_actors</code>，路由 <code>POST /memories/{memoryId}/actors</code>，成功返回 200。</p>
+<p><strong>请求参数</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>maxResults</code></td>
+<td>integer</td>
+<td>否</td>
+<td>取 1–100，缺省 20</td>
+</tr>
+<tr>
+<td><code>nextToken</code></td>
+<td>string</td>
+<td>否</td>
+<td>偏移分页</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>返回</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>actorSummaries[]</code></td>
+<td><code>actorId</code>，按字典序排列。只统计还有未过期事件的 actor，只通过 IngestData 导入过内容的 actor 不会出现</td>
+</tr>
+<tr>
+<td><code>nextToken</code></td>
+<td>还有更多结果时返回</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>错误</strong></p>
+<ul>
+<li>ValidationException：<code>maxResults</code> 不在 1–100 之间；<code>nextToken</code> 无效。</li>
+<li>ResourceNotFoundException：memory 不存在。</li>
+<li>ServiceException。</li>
+</ul>
+<h3 id="api-ref-long-term">长期记忆（<code>bedrock-agentcore</code>）</h3>
+<h4 id="api-retrievememoryrecords">RetrieveMemoryRecords</h4>
+<p>按语义相似度检索长期记录。boto3 方法 <code>retrieve_memory_records</code>，路由 <code>POST /memories/{memoryId}/retrieve</code>，成功返回 200。</p>
+<p><strong>请求参数</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>namespace</code></td>
+<td>string</td>
+<td>二选一</td>
+<td>缺省按字符前缀匹配：<code>/users/alice</code> 也会命中 <code>/users/alice2/...</code>。服务端设置 <code>MEMORY_NAMESPACE_MATCH=exact</code> 后改为精确匹配。与 <code>namespacePath</code> 同时传时以 <code>namespace</code> 为准</td>
+</tr>
+<tr>
+<td><code>namespacePath</code></td>
+<td>string</td>
+<td>二选一</td>
+<td>按层级匹配，命中 <code>&lt;path&gt;</code> 本身和 <code>&lt;path&gt;/...</code>，不会误中前缀相同的兄弟路径；末尾的 <code>/</code> 可有可无</td>
+</tr>
+<tr>
+<td><code>searchCriteria.searchQuery</code></td>
+<td>string</td>
+<td>是</td>
+<td>检索文本，由 embedding 模型转成向量</td>
+</tr>
+<tr>
+<td><code>searchCriteria.topK</code></td>
+<td>integer</td>
+<td>否</td>
+<td>返回条数，取 1–100，缺省 10</td>
+</tr>
+<tr>
+<td><code>searchCriteria.memoryStrategyId</code></td>
+<td>string</td>
+<td>否</td>
+<td>只返回该策略写入的记录</td>
+</tr>
+<tr>
+<td><code>searchCriteria.metadataFilters[]</code></td>
+<td>list</td>
+<td>否</td>
+<td><code>{left.metadataKey, operator, right.metadataValue}</code>，多个条件之间取交集（同一个键上的多个条件也取交集，可以组成范围）。支持全部运算符：<code>EQUALS_TO</code>、<code>EXISTS</code>、<code>NOT_EXISTS</code>、<code>GREATER_THAN(_OR_EQUALS)</code>、<code>LESS_THAN(_OR_EQUALS)</code>、<code>BEFORE</code> / <code>AFTER</code>（<code>dateTimeValue</code>）、<code>CONTAINS</code>（<code>stringListValue</code>）</td>
+</tr>
+<tr>
+<td><code>maxResults</code></td>
+<td>integer</td>
+<td>否</td>
+<td>只在未传 <code>topK</code> 时当作 <code>topK</code> 使用</td>
+</tr>
+<tr>
+<td><code>nextToken</code></td>
+<td>string</td>
+<td>否</td>
+<td>忽略</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>返回</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryRecordSummaries[]</code></td>
+<td><code>memoryRecordId</code>（<code>mem-&lt;UUID&gt;</code>）、<code>content.text</code>、<code>memoryStrategyId</code>、<code>namespaces</code>、<code>createdAt</code>、<code>timestamp</code>、<code>metadata</code>（有 metadata 时才返回）、<code>score</code>，按 <code>score</code> 从高到低排列。<code>score</code> 是 mem0 的混合相关度（0–1）：作用域内没有任何关键词（全文检索）命中时等于余弦相似度；有命中时为（余弦相似度 + BM25 归一化分）/ 2，所以同一条记录在不同查询下的分数尺度会不同。<code>MEMORY_SEARCH_THRESHOLD</code>（缺省 0）在合并之前按余弦相似度过滤，余弦相似度低于阈值的记录和已过期的记录不返回</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>错误</strong></p>
+<ul>
+<li>ValidationException：缺少 <code>searchCriteria</code> 或 <code>searchQuery</code>；<code>topK</code> 不在 1–100 之间；<code>namespace</code> 和 <code>namespacePath</code> 都没传；metadata 运算符不受支持。</li>
+<li>ResourceNotFoundException：memory 不存在。</li>
+<li>ServiceException：例如 embedding 端点调用失败。</li>
+</ul>
+<p><strong>与原生的差异</strong></p>
+<ul>
+<li>不分页：一次最多返回 <code>topK</code> 条，不返回 <code>nextToken</code>。</li>
+<li>botocore 1.44 的文档把 <code>namespace</code> 描述为精确匹配，本服务缺省按字符前缀匹配。需要与原生一致时设置 <code>MEMORY_NAMESPACE_MATCH=exact</code>，或者改用 <code>namespacePath</code>。</li>
+<li><code>score</code> 的分布取决于所用的 embedding 模型和查询是否有关键词命中，相关度阈值（例如 Strands 的 <code>relevance_score</code>，它比较的是这个混合分数）需要按所用模型和数据重新标定。</li>
+</ul>
+<h4 id="api-listmemoryrecords">ListMemoryRecords</h4>
+<p>列出一个 namespace 范围内的长期记录。boto3 方法 <code>list_memory_records</code>，路由 <code>POST /memories/{memoryId}/memoryRecords</code>，成功返回 200。</p>
+<p><strong>请求参数</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>namespace</code></td>
+<td>string</td>
+<td>二选一</td>
+<td>同 RetrieveMemoryRecords</td>
+</tr>
+<tr>
+<td><code>namespacePath</code></td>
+<td>string</td>
+<td>二选一</td>
+<td>同 RetrieveMemoryRecords</td>
+</tr>
+<tr>
+<td><code>memoryStrategyId</code></td>
+<td>string</td>
+<td>否</td>
+<td>只返回该策略写入的记录</td>
+</tr>
+<tr>
+<td><code>metadataFilters[]</code></td>
+<td>list</td>
+<td>否</td>
+<td>同 RetrieveMemoryRecords</td>
+</tr>
+<tr>
+<td><code>maxResults</code></td>
+<td>integer</td>
+<td>否</td>
+<td>取 1–100，缺省 20</td>
+</tr>
+<tr>
+<td><code>nextToken</code></td>
+<td>string</td>
+<td>否</td>
+<td>偏移分页</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>返回</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryRecordSummaries[]</code></td>
+<td>结构同 RetrieveMemoryRecords，但没有 <code>score</code>；按 <code>createdAt</code> 从新到旧排列（时间相同时按 <code>memoryRecordId</code>）</td>
+</tr>
+<tr>
+<td><code>nextToken</code></td>
+<td>还有更多结果时返回</td>
+</tr>
+</tbody>
+</table></div>
+<p>每一页都会扫描整个范围后再排序、切片。范围内的记录数超过 <code>MEMORY_LIST_SCAN_LIMIT</code>（缺省 10000）时顺序不再保证，服务会记一条警告，这时应把 namespace 拆细或调大上限。</p>
+<p><strong>错误</strong></p>
+<ul>
+<li>ValidationException：<code>maxResults</code> 不在 1–100 之间；<code>nextToken</code> 无效；<code>namespace</code> 和 <code>namespacePath</code> 都没传；metadata 运算符不受支持。</li>
+<li>ResourceNotFoundException：memory 不存在。</li>
+<li>ServiceException。</li>
+</ul>
+<p><strong>与原生的差异</strong></p>
+<ul>
+<li><code>namespace</code> 缺省按字符前缀匹配，说明同 RetrieveMemoryRecords。</li>
+</ul>
+<h4 id="api-getmemoryrecord">GetMemoryRecord</h4>
+<p>读取一条长期记录。boto3 方法 <code>get_memory_record</code>，路由 <code>GET /memories/{memoryId}/memoryRecord/{memoryRecordId}</code>，成功返回 200。</p>
+<p><strong>请求参数</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>memoryRecordId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数，<code>mem-&lt;UUID&gt;</code></td>
+</tr>
+<tr>
+<td><code>namespace</code></td>
+<td>string</td>
+<td>否</td>
+<td>查询参数，忽略</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>返回</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryRecord</code></td>
+<td><code>memoryRecordId</code>、<code>content.text</code>、<code>memoryStrategyId</code>、<code>namespaces</code>、<code>createdAt</code>、<code>timestamp</code>；<code>metadata</code>（有 metadata 时）；<code>expiresAt</code>（配置了过期时间时）</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>错误</strong></p>
+<ul>
+<li>ResourceNotFoundException：memory 不存在；记录不存在或属于其他 memory。</li>
+<li>ServiceException。</li>
+</ul>
+<p>记录过期后不再出现在检索和列表中，但不会被删除，仍可以按 id 用 GetMemoryRecord 读到（<code>expiresAt</code> 早于当前时间）。</p>
+<h4 id="api-deletememoryrecord">DeleteMemoryRecord</h4>
+<p>删除一条长期记录。boto3 方法 <code>delete_memory_record</code>，路由 <code>DELETE /memories/{memoryId}/memoryRecords/{memoryRecordId}</code>，成功返回 200。</p>
+<p><strong>请求参数</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>memoryRecordId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>namespace</code></td>
+<td>string</td>
+<td>否</td>
+<td>查询参数，忽略</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>返回</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryRecordId</code></td>
+<td>被删除的记录 id</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>错误</strong></p>
+<ul>
+<li>ResourceNotFoundException：memory 不存在；记录不存在或属于其他 memory。</li>
+<li>ServiceException。</li>
+</ul>
+<h4 id="api-batchcreatememoryrecords">BatchCreateMemoryRecords</h4>
+<p>直接写入长期记录：原文保存，不经过模型抽取。boto3 方法 <code>batch_create_memory_records</code>，路由 <code>POST /memories/{memoryId}/memoryRecords/batchCreate</code>，成功返回 201。</p>
+<p><strong>请求参数</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>records[]</code></td>
+<td>list</td>
+<td>是</td>
+<td>至少 1 项，每项的字段见下面几行</td>
+</tr>
+<tr>
+<td><code>records[].requestIdentifier</code></td>
+<td>string</td>
+<td>是</td>
+<td>原样带回结果，用来对应请求项</td>
+</tr>
+<tr>
+<td><code>records[].content.text</code></td>
+<td>string</td>
+<td>是</td>
+<td>原文保存并生成 embedding，不调用 LLM</td>
+</tr>
+<tr>
+<td><code>records[].namespaces[]</code></td>
+<td>list</td>
+<td>是</td>
+<td>不能为空；原样保存，不替换模板变量</td>
+</tr>
+<tr>
+<td><code>records[].timestamp</code></td>
+<td>datetime</td>
+<td>是</td>
+<td>记录时间，返回为 <code>timestamp</code>；<code>createdAt</code> 是写入时间</td>
+</tr>
+<tr>
+<td><code>records[].memoryStrategyId</code></td>
+<td>string</td>
+<td>否</td>
+<td>原样保存，不校验策略是否存在；不传时为空字符串</td>
+</tr>
+<tr>
+<td><code>records[].metadata</code></td>
+<td>dict</td>
+<td>否</td>
+<td><code>{&lt;key&gt;: {stringValue | numberValue | dateTimeValue | stringListValue}}</code>，可用于 <code>metadataFilters</code></td>
+</tr>
+<tr>
+<td><code>recordExpirySpecification.recordExpiryDurationDays</code></td>
+<td>integer</td>
+<td>否</td>
+<td>本批全部记录的过期天数，按天判断，过期后检索和列表中不再出现；<code>action</code> 不生效</td>
+</tr>
+<tr>
+<td><code>clientToken</code></td>
+<td>string</td>
+<td>否</td>
+<td>忽略</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>返回</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>successfulRecords[]</code></td>
+<td><code>memoryRecordId</code>、<code>status</code>（<code>SUCCEEDED</code>）、<code>requestIdentifier</code></td>
+</tr>
+<tr>
+<td><code>failedRecords[]</code></td>
+<td><code>memoryRecordId</code>（空字符串）、<code>status</code>（<code>FAILED</code>）、<code>requestIdentifier</code>、<code>errorCode</code>（HTTP 状态码：参数错误为 400，其他错误为 500，例如 embedding 调用失败）、<code>errorMessage</code></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>错误</strong></p>
+<ul>
+<li>ValidationException：缺少 <code>records</code> 或 <code>records</code> 是空列表。</li>
+<li>ResourceNotFoundException：memory 不存在。</li>
+<li>ServiceException。</li>
+<li>单条记录的错误不影响同批其他记录，放在 <code>failedRecords</code> 中返回。</li>
+</ul>
+<p><strong>与原生的差异</strong></p>
+<ul>
+<li><code>clientToken</code> 不做幂等：整批重试可能写入重复记录。</li>
+<li>botocore 允许空的 <code>records</code>，本服务返回 ValidationException。</li>
+</ul>
+<h4 id="api-batchupdatememoryrecords">BatchUpdateMemoryRecords</h4>
+<p>批量修改长期记录。boto3 方法 <code>batch_update_memory_records</code>，路由 <code>POST /memories/{memoryId}/memoryRecords/batchUpdate</code>，成功返回 200。</p>
+<p><strong>请求参数</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>records[]</code></td>
+<td>list</td>
+<td>是</td>
+<td>至少 1 项，每项的字段见下面几行</td>
+</tr>
+<tr>
+<td><code>records[].memoryRecordId</code></td>
+<td>string</td>
+<td>是</td>
+<td>要修改的记录</td>
+</tr>
+<tr>
+<td><code>records[].timestamp</code></td>
+<td>datetime</td>
+<td>是</td>
+<td>覆盖记录的 <code>timestamp</code></td>
+</tr>
+<tr>
+<td><code>records[].content.text</code></td>
+<td>string</td>
+<td>否</td>
+<td>替换正文并重新生成 embedding；不传时正文不变</td>
+</tr>
+<tr>
+<td><code>records[].namespaces[]</code></td>
+<td>list</td>
+<td>否</td>
+<td>整体替换</td>
+</tr>
+<tr>
+<td><code>records[].memoryStrategyId</code></td>
+<td>string</td>
+<td>否</td>
+<td>替换</td>
+</tr>
+<tr>
+<td><code>records[].metadata</code></td>
+<td>dict</td>
+<td>否</td>
+<td>按键合并：传入的键被覆盖，未传的键保留，已有的键无法删除</td>
+</tr>
+<tr>
+<td><code>records[].sourceNamespaces[]</code></td>
+<td>list</td>
+<td>否</td>
+<td>忽略</td>
+</tr>
+<tr>
+<td><code>recordExpirySpecification</code></td>
+<td>dict</td>
+<td>否</td>
+<td>忽略，记录的过期时间不变</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>返回</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>successfulRecords[]</code></td>
+<td><code>memoryRecordId</code>、<code>status</code>（<code>SUCCEEDED</code>）</td>
+</tr>
+<tr>
+<td><code>failedRecords[]</code></td>
+<td><code>memoryRecordId</code>、<code>status</code>（<code>FAILED</code>）、<code>errorCode</code>（400：缺少 <code>memoryRecordId</code> 或 <code>timestamp</code>；404：记录不存在；500：其他错误）、<code>errorMessage</code></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>错误</strong></p>
+<ul>
+<li>ValidationException：缺少 <code>records</code> 或 <code>records</code> 是空列表。</li>
+<li>ResourceNotFoundException：memory 不存在。</li>
+<li>ServiceException。</li>
+<li>单条记录的错误不影响同批其他记录，放在 <code>failedRecords</code> 中返回。</li>
+</ul>
+<p><strong>与原生的差异</strong></p>
+<ul>
+<li>不支持 <code>recordExpirySpecification</code>，无法修改、清除已有记录的过期时间。</li>
+<li>botocore 允许空的 <code>records</code>，本服务返回 ValidationException。</li>
+</ul>
+<h4 id="api-batchdeletememoryrecords">BatchDeleteMemoryRecords</h4>
+<p>批量删除长期记录。boto3 方法 <code>batch_delete_memory_records</code>，路由 <code>POST /memories/{memoryId}/memoryRecords/batchDelete</code>，成功返回 200。</p>
+<p><strong>请求参数</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>records[]</code></td>
+<td>list</td>
+<td>是</td>
+<td>至少 1 项</td>
+</tr>
+<tr>
+<td><code>records[].memoryRecordId</code></td>
+<td>string</td>
+<td>是</td>
+<td>要删除的记录</td>
+</tr>
+<tr>
+<td><code>records[].namespace</code></td>
+<td>string</td>
+<td>否</td>
+<td>忽略</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>返回</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>successfulRecords[]</code></td>
+<td><code>memoryRecordId</code>、<code>status</code>（<code>SUCCEEDED</code>）</td>
+</tr>
+<tr>
+<td><code>failedRecords[]</code></td>
+<td><code>memoryRecordId</code>、<code>status</code>（<code>FAILED</code>）、<code>errorCode</code>（404：记录不存在；500：其他错误）、<code>errorMessage</code></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>错误</strong></p>
+<ul>
+<li>ValidationException：缺少 <code>records</code> 或 <code>records</code> 是空列表。</li>
+<li>ResourceNotFoundException：memory 不存在。</li>
+<li>ServiceException。</li>
+<li>单条记录的错误不影响同批其他记录，放在 <code>failedRecords</code> 中返回。</li>
+</ul>
+<p><strong>与原生的差异</strong></p>
+<ul>
+<li>botocore 允许空的 <code>records</code>，本服务返回 ValidationException。</li>
+</ul>
+<h3 id="api-ref-jobs">抽取任务（<code>bedrock-agentcore</code>）</h3>
+<p>每次触发抽取对应一个任务：CreateEvent 经去抖合并后的一批事件，或者一次 IngestData。一个任务覆盖 memory 的全部策略。worker 最多尝试 <code>WORKER_MAX_ATTEMPTS</code> 次（缺省 3），仍然失败时任务变为 <code>FAILED</code>，并一直保留到 memory 被删除。</p>
+<h4 id="api-listmemoryextractionjobs">ListMemoryExtractionJobs</h4>
+<p>列出失败的抽取任务。boto3 方法 <code>list_memory_extraction_jobs</code>，路由 <code>POST /memories/{memoryId}/extractionJobs</code>，成功返回 200。</p>
+<p><strong>请求参数</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>filter.actorId</code></td>
+<td>string</td>
+<td>否</td>
+<td>按 actor 过滤</td>
+</tr>
+<tr>
+<td><code>filter.sessionId</code></td>
+<td>string</td>
+<td>否</td>
+<td>按 session 过滤</td>
+</tr>
+<tr>
+<td><code>filter.strategyId</code></td>
+<td>string</td>
+<td>否</td>
+<td>本服务的任务不区分策略，传了这个参数总是返回空列表</td>
+</tr>
+<tr>
+<td><code>filter.status</code></td>
+<td>string</td>
+<td>否</td>
+<td>忽略：始终只返回 <code>FAILED</code> 任务</td>
+</tr>
+<tr>
+<td><code>maxResults</code></td>
+<td>integer</td>
+<td>否</td>
+<td>取 1–100，缺省 20</td>
+</tr>
+<tr>
+<td><code>nextToken</code></td>
+<td>string</td>
+<td>否</td>
+<td>偏移分页</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>返回</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>jobs[]</code></td>
+<td><code>jobID</code>（<code>job-&lt;32 位十六进制&gt;</code>）、<code>status</code>（<code>FAILED</code>）、<code>failureReason</code>（最后一次失败的错误信息，最长 1000 字符）、<code>actorId</code>、<code>sessionId</code>、<code>messages.messagesList[]</code>（<code>{eventId, messageIndex}</code>，<code>messageIndex</code> 固定为 0；IngestData 的任务为空列表），按创建时间从早到晚排列；不返回 <code>strategyId</code></td>
+</tr>
+<tr>
+<td><code>nextToken</code></td>
+<td>还有更多结果时返回</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>错误</strong></p>
+<ul>
+<li>ValidationException：<code>maxResults</code> 不在 1–100 之间；<code>nextToken</code> 无效。</li>
+<li>ResourceNotFoundException：memory 不存在。</li>
+<li>ServiceException。</li>
+</ul>
+<p><strong>与原生的差异</strong></p>
+<ul>
+<li>只返回 <code>FAILED</code> 任务；不支持按 <code>strategyId</code> 过滤；<code>maxResults</code> 的上限是 100，botocore 服务模型中是 50。</li>
+</ul>
+<h4 id="api-startmemoryextractionjob">StartMemoryExtractionJob</h4>
+<p>重跑一个失败的抽取任务。boto3 方法 <code>start_memory_extraction_job</code>，路由 <code>POST /memories/{memoryId}/extractionJobs/start</code>，成功返回 200。</p>
+<p><strong>请求参数</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>extractionJob.jobId</code></td>
+<td>string</td>
+<td>是</td>
+<td>ListMemoryExtractionJobs 返回的 <code>jobID</code></td>
+</tr>
+<tr>
+<td><code>clientToken</code></td>
+<td>string</td>
+<td>否</td>
+<td>忽略</td>
+</tr>
+</tbody>
+</table></div>
+<p>任务被重置为 <code>PENDING</code>，尝试次数清零，worker 随即重新处理；之前已经完成的策略不会重跑。</p>
+<p><strong>返回</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>jobId</code></td>
+<td>被重跑的任务 id</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>错误</strong></p>
+<ul>
+<li>ValidationException：缺少 <code>extractionJob.jobId</code>。</li>
+<li>ResourceNotFoundException：该 memory 下没有这个 <code>jobId</code> 对应的 <code>FAILED</code> 任务，memory 不存在时也返回这个错误。</li>
+<li>ServiceException。</li>
+</ul>
+<p><strong>与原生的差异</strong></p>
+<ul>
+<li>只能重跑 <code>FAILED</code> 任务，不能临时发起一次抽取。</li>
+</ul>
+<h3 id="api-ref-ingest">数据导入（<code>bedrock-agentcore</code>）</h3>
+<h4 id="api-ingestdata">IngestData</h4>
+<p>把内容直接交给长期抽取，不写入短期记忆。boto3 方法 <code>ingest_data</code>，路由 <code>POST /memories/{memoryId}/ingest</code>，成功返回 202。</p>
+<p><strong>请求参数</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>类型</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryId</code></td>
+<td>string</td>
+<td>是</td>
+<td>路径参数</td>
+</tr>
+<tr>
+<td><code>actorId</code></td>
+<td>string</td>
+<td>是</td>
+<td>用来替换策略模板中的 <code>{actorId}</code></td>
+</tr>
+<tr>
+<td><code>sessionId</code></td>
+<td>string</td>
+<td>否</td>
+<td>用来替换 <code>{sessionId}</code>；缺省时生成 UUID</td>
+</tr>
+<tr>
+<td><code>contentTimestamp</code></td>
+<td>datetime</td>
+<td>是</td>
+<td>只校验格式，不保存</td>
+</tr>
+<tr>
+<td><code>source.inline.payload[]</code></td>
+<td>list</td>
+<td>是</td>
+<td>不能为空，每项恰好包含一个成员：<code>conversational{content.text, role}</code> 或 <code>json{content}</code>（<code>json</code> 以 <code>[json] &lt;JSON 文本&gt;</code> 的形式交给策略，最多保留 2000 字符）；只支持 <code>inline</code></td>
+</tr>
+<tr>
+<td><code>extractionConfig.namespaceVariables</code></td>
+<td>dict</td>
+<td>否</td>
+<td>同 CreateEvent</td>
+</tr>
+<tr>
+<td><code>metadata</code></td>
+<td>dict</td>
+<td>否</td>
+<td>接受但不使用</td>
+</tr>
+<tr>
+<td><code>clientToken</code></td>
+<td>string</td>
+<td>否</td>
+<td>在同一 memory 内幂等：同一 token 返回第一次的 <code>sessionId</code>，不会再次入队。幂等有效期等于任务的保留期，<code>DONE</code> 任务约 1 天后被清理</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>返回</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sessionId</code></td>
+<td>请求中的 <code>sessionId</code> 或服务生成的 UUID</td>
+</tr>
+</tbody>
+</table></div>
+<p>内容不会存成事件，所以 ListActors、ListSessions、ListEvents 都看不到它。它作为一个单独的抽取任务立即入队，不和该 session 的 CreateEvent 合并去抖，生成的记录通过 RetrieveMemoryRecords / ListMemoryRecords 读取。memory 没有配置策略时不会抽取任何内容，但仍然返回 <code>sessionId</code>。</p>
+<p><strong>错误</strong></p>
+<ul>
+<li>ValidationException：缺少 <code>actorId</code>、<code>contentTimestamp</code> 或 <code>source</code>；<code>source.inline.payload</code> 不是非空列表；某个 payload 项没有恰好包含 <code>conversational</code> / <code>json</code> 中的一个；<code>contentTimestamp</code> 无法解析。</li>
+<li>ResourceNotFoundException：memory 不存在。</li>
+<li>ServiceException。</li>
+</ul>
+<p><strong>与原生的差异</strong></p>
+<ul>
+<li><code>metadata</code> 不生效。</li>
+</ul>
+<h2 id="sample"><span class="num">4</span>Sample：客服 agent</h2>
 <h3 id="scenario">场景</h3>
 <p>一个电子产品网店的客服 agent（Strands），有 3 个 mock 工具：<code>lookup_customer</code>（查客户资料）、<code>get_order_history</code>（查订单）、<code>process_refund</code>（退款）。mock 数据里有两个客户：</p>
 <div class="table-wrap"><table>
@@ -844,7 +2705,7 @@ if __name__ == &quot;__main__&quot;:
 </code></pre></div>
 <p><code>_extract_prompt</code>（未列出）接受三种 payload：<code>{"prompt": "..."}</code>、<code>{"messages": [...]}</code>、<code>{"tool_results": [...]}</code>，本示例只用 <code>prompt</code>。<code>main.py</code> 里另有几个处理内联函数工具的辅助函数，本示例不用。</p>
 <div class="callout bad"><b>actor 必须来自已验证的身份</b>
-<p>actorId 决定事件写到哪里、检索哪个 namespace（<code>/users/{actorId}/...</code>），而服务完全信任传入的 actorId。本示例的 Runtime 用 IAM（SigV4）入站鉴权，只有你的后端能调用；后端必须根据<strong>已验证的终端用户身份</strong>（例如登录 JWT 的 <code>sub</code>）填写 <code>actor_id</code>，绝不能把用户自己提交的值原样转发，否则用户可以冒充他人读取记忆。没有 <code>actor_id</code> 时所有人都会落到 <code>default-user</code>，共享同一份记忆。</p>
+<p>actorId 决定事件写到哪里、检索哪个 namespace（<code>/users/{actorId}/...</code>），而服务完全信任传入的 actorId。本示例的 Runtime 用 IAM（SigV4）入站鉴权，只有业务后端能调用；后端必须根据<strong>已验证的终端用户身份</strong>（例如登录 JWT 的 <code>sub</code>）填写 <code>actor_id</code>，绝不能把用户自己提交的值原样转发，否则用户可以冒充他人读取记忆。没有 <code>actor_id</code> 时所有人都会落到 <code>default-user</code>，共享同一份记忆。</p>
 </div>
 <p><strong><code>customer_service_tools.py</code></strong>——mock 数据（上面的场景表）和 3 个 Strands <code>@tool</code>。以 <code>lookup_customer</code> 为例：</p>
 <div class="codeblock"><pre><code class="language-python">from strands import tool
@@ -882,6 +2743,9 @@ def lookup_customer(customer_id: str) -&gt; str:
     )
 </code></pre></div>
 <p><code>get_order_history(customer_id)</code> 从 <code>ORDERS</code> 字典返回每笔订单一行（订单号、商品、金额、状态、日期、物流号）；<code>process_refund(order_id, amount)</code> 不做任何事，只返回 <code>Refund of $&lt;amount&gt; processed for order &lt;order_id&gt;. Expect 3-5 business days.</code>。工具的输入和返回也会写进事件，所以客户资料会被抽取进长期记忆（见 <a href="#faq">常见问题</a>）。</p>
+<div class="callout warn"><b>召回的记忆是不可信输入</b>
+<p>长期记录由模型从对话（包括工具返回）中抽取，召回后进入 agent 的 prompt。终端用户写进对话的误导内容会被抽取，并在之后的会话里被召回。示例里的 <code>process_refund</code> 是 mock；真实的退款、权限类工具要在服务端按已验证的身份和业务规则授权，不能依赖模型输出或记忆内容。更多缓解措施见 <a href="design-zh.html#risks">设计说明 · 已知风险</a>。</p>
+</div>
 <p><strong><code>requirements.txt</code></strong>（顶层依赖；完整锁定版本在 <code>requirements.lock</code>，镜像按它安装）：</p>
 <div class="codeblock"><pre><code class="language-text"># Top-level dependencies of the sample agent; the full resolved set is in requirements.lock (used by the Dockerfile).
 aws-opentelemetry-distro==0.24.0
@@ -951,7 +2815,7 @@ print(memory[&quot;id&quot;])
 </code></pre></div>
 <p><code>create_or_get_memory</code> 调用 CreateMemory；同名 memory 已存在时服务返回 <code>ValidationException</code>，SDK 随即用 ListMemories 找到并返回已有的那个，所以脚本可以重复执行。<code>event_expiry_days</code> 是短期事件保留天数（3–365），长期记录不受影响。</p>
 <h3 id="prepare">准备：本机环境与 VPC 内访问</h3>
-<p><strong>前提</strong>：已按 <a href="deploy.html">部署手册</a> 部署 Memory 服务（<code>-c memoryAcceptanceHost=true</code>），拿到 <code>&lt;MemoryEndpoint&gt;</code> 和 <code>&lt;AcceptanceHostId&gt;</code>；<code>&lt;模型端点&gt;</code> 能从 VPC 私有子网访问，API key 存在 <code>&lt;secret-name&gt;</code> 的 <code>LLM_API_KEY</code> 键里（部署手册第 2 步）。</p>
+<p><strong>前提</strong>：已按 <a href="deploy-zh.html">部署手册</a> 部署 Memory 服务（<code>-c memoryAcceptanceHost=true</code>），拿到 <code>&lt;MemoryEndpoint&gt;</code> 和 <code>&lt;AcceptanceHostId&gt;</code>；<code>&lt;模型端点&gt;</code> 能从 VPC 私有子网访问，API key 存在 <code>&lt;secret-name&gt;</code> 的 <code>LLM_API_KEY</code> 键里（部署手册第 2 步）。</p>
 <p><strong>本机环境</strong>（所有步骤共用）：</p>
 <div class="codeblock"><pre><code class="language-bash">cd &lt;repo&gt;
 python3 -m venv .venv &amp;&amp; source .venv/bin/activate
@@ -971,7 +2835,7 @@ export DEMO_REGION=cn-northwest-1     # 调用脚本读这个变量；不用 AWS
 <tbody>
 <tr>
 <td>A. 端口转发</td>
-<td>用 SSM 把本机 <code>localhost:18443</code> 转发到 <code>execute-api</code> 终端节点的 443，代码在本机跑，见 <a href="deploy.html#local">部署手册 · 在本机调用</a></td>
+<td>用 SSM 把本机 <code>localhost:18443</code> 转发到 <code>execute-api</code> 终端节点的 443，代码在本机跑，见 <a href="deploy-zh.html#local">部署手册 · 在本机调用</a></td>
 <td>本机凭证对应的角色要在 <code>memoryAllowedPrincipals</code> 里并有 <code>execute-api:Invoke</code></td>
 </tr>
 <tr>
@@ -990,7 +2854,7 @@ python3.12 -m venv .venv &amp;&amp; source .venv/bin/activate
 pip install -i https://mirrors.aliyun.com/pypi/simple/ &quot;bedrock-agentcore[strands-agents]&quot; boto3 ./sdk   # 经 NAT 访问 pypi.org 很慢
 export AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;
 </code></pre></div>
-<p>主机用自己的实例角色（CDK 已把它加入 API 资源策略，并给了 <code>execute-api:Invoke</code>），不需要 <code>AWS_PROFILE</code>。主机访问不了 GitHub 时，只需要 <code>sdk/</code> 和 <code>examples/</code> 两个目录：在本机用 <code>git archive HEAD sdk examples | gzip | base64</code> 打包，经 <code>aws ssm send-command</code>（<code>AWS-RunShellScript</code>）在主机上 <code>base64 -d | tar xz</code> 还原，或用你自己的文件传输方式。不要用 S3 预签名 URL 或匿名对象 URL 中转：未做 ICP 备案的中国区账号访问它们返回 401，而且主机角色没有 S3 读权限。</p>
+<p>主机用自己的实例角色（CDK 已把它加入 API 资源策略，并给了 <code>execute-api:Invoke</code>），不需要 <code>AWS_PROFILE</code>。主机访问不了 GitHub 时，只需要 <code>sdk/</code> 和 <code>examples/</code> 两个目录：在本机用 <code>git archive HEAD sdk examples | gzip | base64</code> 打包，经 <code>aws ssm send-command</code>（<code>AWS-RunShellScript</code>）在主机上 <code>base64 -d | tar xz</code> 还原，或用其他文件传输方式。不要用 S3 预签名 URL 或匿名对象 URL 中转：未做 ICP 备案的中国区账号访问它们返回 401，而且主机角色没有 S3 读权限。</p>
 <h3 id="s1">S1. 构建 agent 镜像</h3>
 <p><strong>目的</strong>：把 <code>examples/memory-cs-agent</code> 构建成 ARM64 镜像（AgentCore Runtime 只运行 ARM64），推送到 ECR <code>agentcore-cn/memory-cs-agent:&lt;tag&gt;</code>。</p>
 <p><strong>命令</strong>（本机没有 Docker 时，用区内 CodeBuild）：</p>
@@ -1002,7 +2866,7 @@ aws ecr describe-images --repository-name agentcore-cn/memory-cs-agent --image-i
 <p><strong>说明</strong>：<code>scripts/build-images.sh</code> 依赖部署手册第 3 步建好的 <code>agentcore-cn-build</code> 栈，依次做：</p>
 <ol>
 <li>从栈输出读取源码桶 <code>SourceBucket</code> 和两个 CodeBuild 项目 <code>X86Project</code> / <code>ArmProject</code>；</li>
-<li>把仓库里 git 跟踪的文件（含未提交改动）打成 <code>source.zip</code>，<code>aws s3 cp</code> 到源码桶；</li>
+<li>把仓库里 git 跟踪的文件和未被 .gitignore 忽略的新文件（含未提交改动）打成 <code>source.zip</code>，<code>aws s3 cp</code> 到源码桶；</li>
 <li><code>aws codebuild start-build</code> 为每组镜像启动一个构建：组件镜像（含 Memory 服务）和示例 agent 镜像（固定用 ARM 项目，含 <code>memory-cs-agent</code>）。每个构建按 <code>仓库|Dockerfile|上下文</code> 列表执行 <code>docker build</code> 并推送到 ECR <code>agentcore-cn/&lt;name&gt;:&lt;tag&gt;</code>；</li>
 <li>每 20 秒用 <code>batch-get-builds</code> 查一次状态，任一构建失败就打印 CodeBuild 日志最后 40 行并退出。</li>
 </ol>
@@ -1026,7 +2890,7 @@ python create_memory.py --region cn-northwest-1
 export MEMORY_ID=&lt;最后一行打印的 memory id&gt;        # S6、S9 用
 </code></pre></div>
 <p><strong>说明</strong>：运行的就是上面 <a href="#code">代码</a> 里的 <code>create_memory.py</code>。进程启动时 <code>agentcore-cn</code> 自动加载，<code>MemoryClient</code> 发出的 CreateMemory 请求（控制面 <code>bedrock-agentcore-control</code>）在签名前被改写到 <code>AGENTCORE_CN_MEMORY_ENDPOINT</code>，并按 <code>execute-api</code> 签名；API Gateway 验签、确认主机角色已获授权后转给服务，服务同步建好 memory 和 4 个策略。<code>--region</code> 必须传，它决定 SigV4 的签名区域，必须是 API 所在区域；memory ARN 的区域和分区由服务端的 <code>AWS_REGION</code> 决定。<code>--expiry-days</code> 可选，默认 30（短期事件保留天数）。</p>
-<p><strong>预期结果</strong>：打印一行 <code>CsAgentMemory-&lt;10 位字母数字&gt;</code>。memory 返回时已是 <code>ACTIVE</code>（本服务控制面同步完成，不需要等待）。2026-11-13 实测：4 个策略，立即 <code>ACTIVE</code>。</p>
+<p><strong>预期结果</strong>：打印一行 <code>CsAgentMemory-&lt;10 位字母数字&gt;</code>。memory 返回时已是 <code>ACTIVE</code>（本服务控制面同步完成，不需要等待）。参考结果：4 个策略，立即 <code>ACTIVE</code>。</p>
 <h3 id="s3">S3. 创建执行角色和 Runtime</h3>
 <p><strong>目的</strong>：为 agent 建执行角色，再用 S1 的镜像建一个 VPC 模式的 Runtime，注入 Memory 端点、memory id 和模型配置。以下命令都在本机执行（调的是 IAM、EC2 和原生 AgentCore 控制面，不经过 Memory 服务）。</p>
 <h4 id="3a-执行角色">3a. 执行角色</h4>
@@ -1052,7 +2916,7 @@ aws iam create-role --role-name memory-cs-agent-runtime \
   --query &quot;Stacks[0].Outputs[?OutputKey=='MemoryApiArn'].OutputValue&quot; --output text \
   --region cn-northwest-1 --profile &lt;cn-profile&gt;
 </code></pre></div>
-<p>日志只能写 Runtime 自己的日志组，令牌只能取本 Runtime 的工作负载身份；<code>Resource: "*"</code> 只留给 API 本身不支持资源级权限的动作（<code>ecr:GetAuthorizationToken</code>、X-Ray、带命名空间条件的 <code>PutMetricData</code>）。改名或加后缀时同步替换 <code>memory_cs_agent</code>：</p>
+<p>日志只能写 AgentCore Runtime 的日志组（<code>/aws/bedrock-agentcore/runtimes/*</code>），令牌只能取本 Runtime 的工作负载身份；<code>Resource: "*"</code> 只留给 API 本身不支持资源级权限的动作（<code>ecr:GetAuthorizationToken</code>、X-Ray、带命名空间条件的 <code>PutMetricData</code>）。改名或加后缀时同步替换 <code>memory_cs_agent</code>：</p>
 <div class="codeblock"><pre><code class="language-bash">cat &gt; policy.json &lt;&lt;'EOF'
 {
   &quot;Version&quot;: &quot;2012-10-17&quot;,
@@ -1204,7 +3068,7 @@ AWS_PROFILE=&lt;cn-profile&gt; AWS_REGION=cn-northwest-1 RUNTIME_NAME=memory_cs_
   --env MODEL_ID=&lt;chat-model&gt; --env MODEL_SECRET_NAME=&lt;secret-name&gt;
 export RUNTIME_ARN=$(python -c &quot;import json;print(json.load(open('.runtime.json'))['runtimeArn'])&quot;)
 </code></pre></div>
-<p><strong>预期结果</strong>：Runtime 状态 <code>READY</code>。2026-11-13 实测：按 3a–3c 创建的 Runtime 通过了 S4–S7；更早一次用 <code>runtime_testbed.py</code> 创建，VPC 模式，镜像 <code>memory-cs-agent:t15</code>，agent 模型与 Memory 服务用同一个 OpenAI 兼容网关。</p>
+<p><strong>预期结果</strong>：Runtime 状态 <code>READY</code>。</p>
 <h3 id="s4">S4. 匿名调用被拒（检查 ⑤）</h3>
 <p><strong>目的</strong>：确认 Runtime 的入站鉴权生效。没有配置 JWT authorizer 的 Runtime 默认要求 IAM SigV4 签名，不带签名的请求应被拒绝。</p>
 <p><strong>命令</strong>（本机）：</p>
@@ -1217,7 +3081,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
 <p><strong>预期结果</strong>：</p>
 <div class="codeblock"><pre><code class="language-text">403
 </code></pre></div>
-<p>2026-11-13 实测：HTTP 403。</p>
+<p>参考结果：HTTP 403。</p>
 <h3 id="s5">S5. 会话 1：两轮对话（检查 ①）</h3>
 <p><strong>目的</strong>：像生产后端一样用 boto3（SigV4 签名）调用 Runtime，验证同一 session 内第 2 轮 agent 记得客户 ID。</p>
 <p><strong>调用代码</strong>：<code>examples/memory-hands-on/b4_invoke.py</code>，下面是它的完整逻辑（<code>common.session()</code> 已内联）：</p>
@@ -1298,7 +3162,7 @@ python b4_invoke.py --actor alice --session alice-runtime-s0001-aaaaaaaaaaaaaaaa
 python b4_invoke.py --actor alice --session alice-runtime-s0001-aaaaaaaaaaaaaaaaaaaa &quot;帮我看看最近的订单&quot;
 </code></pre></div>
 <p><strong>说明</strong>：两次调用用同一个 session。Runtime 里每一轮的流程：<code>main.py</code> 取 <code>context.session_id</code> 和 payload 的 <code>actor_id</code> → Strands session manager 先 ListEvents 恢复本 session 历史 → CreateEvent 写入用户这句话 → 对 4 个 namespace 各一次 RetrieveMemoryRecords → 调模型、调工具 → 每条 assistant / 工具消息再 CreateEvent。这些 Memory 调用都被 <code>agentcore-cn</code> 改写到 <code>&lt;MemoryEndpoint&gt;</code>（私有 API Gateway）。第 2 轮能接上，靠的是 ListEvents 恢复出的第 1 轮对话（短期记忆）。</p>
-<p><strong>预期结果</strong>：第 1 轮 agent 调 <code>lookup_customer</code> 识别出客户，按要求用中文要点回复；第 2 轮<strong>不再要求提供客户 ID</strong>，直接调 <code>get_order_history</code> 列出两笔订单。2026-11-13 实测：</p>
+<p><strong>预期结果</strong>：第 1 轮 agent 调 <code>lookup_customer</code> 识别出客户，按要求用中文要点回复；第 2 轮<strong>不再要求提供客户 ID</strong>，直接调 <code>get_order_history</code> 列出两笔订单。参考结果：</p>
 <div class="codeblock"><pre><code class="language-text"># 第 1 轮（要点）：问候 Sarah Johnson，确认账户状态 active，之后中文、要点式回复
 # 第 2 轮（要点）：直接列出
 #   - ORD-5488  USB-C 集线器  $45.00  已发货
@@ -1334,7 +3198,7 @@ for prefix in [&quot;/users/alice/facts&quot;, &quot;/users/alice/preferences&qu
 EOF
 </code></pre></div>
 <p><strong>说明</strong>：调用了 ListActors 和 ListMemoryRecords 两个数据面操作。4 个前缀对应 <code>create_memory.py</code> 的 4 个策略：semantic → <code>/users/alice/facts</code>，userPreference → <code>/users/alice/preferences</code>，summary → <code>/summaries/alice/&lt;session&gt;</code>，episodic → <code>/episodes/alice/&lt;session&gt;</code>（episode）和 <code>/episodes/alice</code>（reflection 洞察）。<code>namespace</code> 按字符前缀匹配，所以 <code>/episodes/alice</code> 一次就能同时列出 episode 和 reflection，按每条记录自己的 <code>namespaces[0]</code> 区分。worker 在一个 session 最后一条事件之后约 5 秒（去抖）开始抽取，每个策略调一次模型。</p>
-<p><strong>预期结果</strong>：<code>actors: ['alice']</code>；facts、preferences、summary 都有记录。2026-11-13 实测（最后一轮之后约 <strong>10 秒</strong>记录已出现）：</p>
+<p><strong>预期结果</strong>：<code>actors: ['alice']</code>；facts、preferences、summary 都有记录。参考结果（最后一轮之后约 <strong>10 秒</strong>记录已出现）：</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -1347,7 +3211,7 @@ EOF
 <tr>
 <td><code>/users/alice/facts</code></td>
 <td>6</td>
-<td>客户 ID；姓名 / 邮箱 / 电话 / 账户状态（来自 <code>lookup_customer</code> 的返回）；两笔订单（来自 <code>get_order_history</code> 的返回）；回复偏好；"用户于2026年11月13日请求查看最近的订单"</td>
+<td>客户 ID；姓名 / 邮箱 / 电话 / 账户状态（来自 <code>lookup_customer</code> 的返回）；两笔订单（来自 <code>get_order_history</code> 的返回）；回复偏好；"用户于&lt;日期&gt;请求查看最近的订单"</td>
 </tr>
 <tr>
 <td><code>/users/alice/preferences</code></td>
@@ -1371,7 +3235,7 @@ EOF
 </tr>
 </tbody>
 </table></div>
-<p>reflection 洞察在 episode 之后单独生成，常常比 facts / summary 晚几分钟才出现；S6 刚跑完时 <code>/episodes/alice</code> 下可能只有 episode，过几分钟再列一次即可。记录的措辞和条数取决于 chat 模型，不作为判定条件。worker 日志里每次模型调用有一行 <code>llm usage model=&lt;chat-model&gt; prompt=… completion=…</code>（查法见 <a href="deploy.html#ops">部署手册 · 日志</a>）。</p>
+<p>reflection 洞察在同一个抽取任务里紧接 episode 生成，比 episode 多一次模型调用；S6 一看到 summary 就停止轮询，所以这时 <code>/episodes/alice</code> 下可能只有 episode，十几秒后再列一次即可。记录的措辞和条数取决于 chat 模型，不作为判定条件。worker 日志里每次模型调用有一行 <code>llm usage model=&lt;chat-model&gt; prompt=… completion=…</code>（查法见 <a href="deploy-zh.html#ops">部署手册 · 日志</a>）。</p>
 <h3 id="s7">S7. 会话 2：新会话召回（检查 ③）</h3>
 <p><strong>目的</strong>：新 session 没有短期历史，验证 agent 靠长期记忆认出客户、按偏好回复并直接处理退款。</p>
 <p><strong>命令</strong>（本机；<code>&lt;runtime-id&gt;</code> 是 S3 的 Runtime ID）：</p>
@@ -1382,7 +3246,7 @@ aws logs filter-log-events \
   --query 'events[].message' --output text --region cn-northwest-1 --profile &lt;cn-profile&gt;
 </code></pre></div>
 <p><strong>说明</strong>：第一行用一个新的 session ID 调 Runtime，ListEvents 恢复不出任何历史；session manager 用这句话对 4 个 namespace 做 RetrieveMemoryRecords，把命中的记录（客户 ID、订单、偏好、摘要……）注入到用户消息前面。第二行在 Runtime 的 CloudWatch 日志组（<code>/aws/bedrock-agentcore/runtimes/&lt;runtime-id&gt;-DEFAULT</code>）里查最近 30 分钟包含 <code>customer context</code> 的日志，它记录这一轮注入了多少条长期记录（这行日志由 bedrock-agentcore 的 Strands session manager 输出，示例代码本身不打印）。</p>
-<p><strong>预期结果</strong>：agent 不问客户 ID，直接针对 ORD-5521（无线耳机）办理退款，中文要点式回复；日志有 <code>Retrieved N customer context items</code>。2026-11-13 实测：</p>
+<p><strong>预期结果</strong>：agent 不问客户 ID，直接针对 ORD-5521（无线耳机）办理退款，中文要点式回复；日志有 <code>Retrieved N customer context items</code>。参考结果：</p>
 <div class="codeblock"><pre><code class="language-text"># 回复（要点）：直接为 ORD-5521 无线耳机办理 $79.99 退款（mock 工具），3–5 个工作日到账；中文、要点式
 # 日志：Retrieved 5 customer context items
 </code></pre></div>
@@ -1393,13 +3257,13 @@ aws logs filter-log-events \
 <div class="codeblock"><pre><code class="language-bash">python b4_invoke.py --actor bob --session bob-runtime-s0001-cccccccccccccccccccccc &quot;我有个耳机想退款&quot;
 </code></pre></div>
 <p><strong>说明</strong>：同一句话，<code>actor_id</code> 换成 <code>bob</code>。session manager 检索的是 <code>/users/bob/...</code>、<code>/summaries/bob</code> 等 namespace，里面没有任何记录，agent 没有上下文，按系统提示先问客户 ID。</p>
-<p><strong>预期结果</strong>：agent 要求提供客户 ID。2026-11-13 实测：要求提供客户 ID。</p>
+<p><strong>预期结果</strong>：agent 要求提供客户 ID。参考结果：要求提供客户 ID。</p>
 <h3 id="s9">S9. 清理</h3>
 <p><strong>目的</strong>：删除示例创建的 Runtime、安全组、角色和 memory。</p>
 <p><strong>命令</strong>（本机）：</p>
 <div class="codeblock"><pre><code class="language-bash">aws bedrock-agentcore-control delete-agent-runtime --agent-runtime-id &lt;runtime-id&gt; \
   --region cn-northwest-1 --profile &lt;cn-profile&gt;
-# Runtime 的 ENI 是异步释放的，可能要几个小时（cn-north-1 实测超过 3.5 小时）。下面的命令返回 DependencyViolation 时，
+# Runtime 的 ENI 是异步释放的，可能要几个小时（实测超过 3.5 小时）。下面的命令返回 DependencyViolation 时，
 # 等 aws ec2 describe-network-interfaces --filters Name=group-id,Values=&lt;runtime-sg&gt; 为空后再删
 aws ec2 delete-security-group --group-id &lt;runtime-sg&gt; --region cn-northwest-1 --profile &lt;cn-profile&gt;
 aws iam delete-role-policy --role-name memory-cs-agent-runtime --policy-name inline --region cn-northwest-1 --profile &lt;cn-profile&gt;
@@ -1418,9 +3282,9 @@ EOF
 <div class="callout bad"><b>DeleteMemory 会删除这个 memory 的数据</b>
 <p>DeleteMemory 会立即删除这个 memory 的所有事件，并尽力删除它的长期记录（返回的状态是 <code>DELETING</code>；长期记录删除失败时服务只记 warning 日志，可能有残留）。只删示例 memory，不要在生产 memory 上执行。</p>
 </div>
-<p>不再需要验收主机时，在部署手册的 <code>CTX</code> 里改成 <code>-c memoryAcceptanceHost=false</code>，重新 <code>cdk deploy agentcore-cn-memory</code> 即可删除它（见 <a href="deploy.html#quick">部署手册 · 快速部署</a> 第 8 步“收尾”）。</p>
+<p>不再需要验收主机时，在部署手册的 <code>CTX</code> 里改成 <code>-c memoryAcceptanceHost=false</code>，重新 <code>cdk deploy agentcore-cn-memory</code> 即可删除它（见 <a href="deploy-zh.html#quick">部署手册 · 快速部署</a> 第 8 步“收尾”）。</p>
 <p><strong>预期结果</strong>：Runtime、安全组、角色删除成功；memory 脚本打印 <code>deleted</code>。</p>
-<h2 id="faq"><span class="num">4</span>常见问题</h2>
+<h2 id="faq"><span class="num">5</span>常见问题</h2>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -1435,7 +3299,7 @@ EOF
 </tr>
 <tr>
 <td>返回 403 <code>User: … is not authorized to perform: execute-api:Invoke on resource: …</code></td>
-<td>调用方角色不在 <code>memoryAllowedPrincipals</code> 里，或角色的身份策略没有 <code>execute-api:Invoke</code>（<a href="#s3">S3</a>）。把角色 ARN 加进 <code>memoryAllowedPrincipals</code> 重新部署，并补上身份策略</td>
+<td>看消息结尾：<code>… with an explicit deny in a resource-based policy</code> 表示角色不在 <code>memoryAllowedPrincipals</code> 里，把角色 ARN 加进去重新部署；<code>… because no identity-based policy allows …</code> 表示调用方（常见于跨账号）没有 <code>execute-api:Invoke</code> 身份策略（<a href="#s3">S3</a>）</td>
 </tr>
 <tr>
 <td>返回 403 <code>Forbidden</code></td>
@@ -1459,7 +3323,7 @@ EOF
 </tr>
 <tr>
 <td>检索分数阈值怎么设</td>
-<td>分数是余弦相似度，分布取决于 embedding 模型，要按自己的数据标定。本示例 <code>retrieval_config</code> 用 0.2；阈值过高会把记录全部过滤掉，agent 表现得像没有长期记忆</td>
+<td>分数是 mem0 的混合相关度（余弦相似度；查询与记录有关键词命中时与 BM25 平均），分布取决于 embedding 模型，要按自己的数据标定。本示例 <code>retrieval_config</code> 用 0.2；阈值过高会把记录全部过滤掉，agent 表现得像没有长期记忆</td>
 </tr>
 <tr>
 <td>preferences 是一句自然语言，summary 每个会话只有一条</td>
@@ -1480,7 +3344,7 @@ EOF
 </tbody>
 </table></div>
 <h3 id="compare">记录形态</h3>
-<p>本服务的长期记录都是自由文本：userPreference 是一句自然语言，summary 每个会话 namespace 一条滚动更新的叙述式摘要，episodic 每个会话一条 episode 并附带 reflection 洞察；存储的 namespace 按模板原样解析（<code>/users/alice/facts</code>，不补尾部 <code>/</code>）。下游代码如果要解析记录内容，按自由文本处理；更多可观察行为见 <a href="design.html#behaviour">设计说明 · 行为说明</a>。</p>
+<p>本服务的长期记录都是自由文本：userPreference 是一句自然语言，summary 每个会话 namespace 一条滚动更新的叙述式摘要，episodic 每个会话一条 episode 并附带 reflection 洞察；存储的 namespace 按模板原样解析（<code>/users/alice/facts</code>，不补尾部 <code>/</code>）。下游代码如果要解析记录内容，按自由文本处理；更多可观察行为见 <a href="design-zh.html#behaviour">设计说明 · 行为说明</a>。</p>
 <footer>sample-agentcore-china-regions-memory · Memory · 开发指南 · 命令中的 &lt;占位符&gt; 需替换为自己的值</footer>
 </main>
 </div>
@@ -1577,7 +3441,9 @@ EOF
     return frag;
   }
 
-  var LABEL = { java: 'Java', xml: 'XML', bash: 'Shell', properties: 'Properties', tree: '项目结构', dockerfile: 'Dockerfile', output: '输出', python: 'Python', json: 'JSON', sql: 'SQL', typescript: 'TypeScript', javascript: 'JavaScript' };
+  var EN = /^en/i.test(document.documentElement.lang || '');
+  var COPY = EN ? 'Copy' : '复制', COPIED = EN ? '✓ Copied' : '✓ 已复制';
+  var LABEL = { java: 'Java', xml: 'XML', bash: 'Shell', properties: 'Properties', tree: EN ? 'Project layout' : '项目结构', dockerfile: 'Dockerfile', output: EN ? 'Output' : '输出', python: 'Python', json: 'JSON', sql: 'SQL', typescript: 'TypeScript', javascript: 'JavaScript' };
   document.querySelectorAll('.codeblock').forEach(function (block) {
     var pre = block.querySelector('pre'), code = pre && pre.querySelector('code');
     if (!code) return;
@@ -1593,11 +3459,11 @@ EOF
     var label = document.createElement('span'); label.className = 'lang'; label.textContent = LABEL[lang] || lang;
     head.append(dots, label);
     var btn = document.createElement('button');
-    btn.className = 'copy'; btn.textContent = '复制';
+    btn.className = 'copy'; btn.textContent = COPY;
     btn.addEventListener('click', function () {
       navigator.clipboard.writeText(text).then(function () {
-        btn.textContent = '✓ 已复制'; btn.classList.add('done');
-        setTimeout(function () { btn.textContent = '复制'; btn.classList.remove('done'); }, 1500);
+        btn.textContent = COPIED; btn.classList.add('done');
+        setTimeout(function () { btn.textContent = COPY; btn.classList.remove('done'); }, 1500);
       });
     });
     head.appendChild(btn);

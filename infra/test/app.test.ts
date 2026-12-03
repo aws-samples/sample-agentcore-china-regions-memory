@@ -76,7 +76,7 @@ test.each([
   ['default', {}],
   ['acceptance host', { memoryAcceptanceHost: 'true' }],
 ])('cdk_nag AWS Solutions checks report no unsuppressed errors or warnings (%s)', (_name, extra) => {
-  const app = new App({ context: { llmProvider: 'openai', llmModel: 'chat', embeddingProvider: 'openai', embeddingModel: 'emb', memoryAcceptanceHost: 'true', memoryAllowedPrincipals: 'arn:aws-cn:iam::111111111111:role/AgentRuntimeRole', ...extra } });
+  const app = new App({ context: { llmProvider: 'openai', llmModel: 'chat', embeddingProvider: 'openai', embeddingModel: 'emb', memoryAllowedPrincipals: 'arn:aws-cn:iam::111111111111:role/AgentRuntimeRole', ...extra } });
   const config = loadConfig(app.node);
   const foundation = new FoundationStack(app, 'nf', { env, config });
   const all = [new BuildStack(app, 'nb', { env, config }), foundation, new MemoryStack(app, 'nm', { env, config, foundation })];

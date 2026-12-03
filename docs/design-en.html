@@ -1,0 +1,2274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory · Design · AgentCore for the AWS China Regions</title>
+<style>
+  :root {
+    --fg: #0f172a; --muted: #5b6475; --bg: #f7f8fb; --card: #ffffff; --border: #e3e7ef;
+    --accent: #2563eb; --accent-2: #7c3aed; --accent-bg: #eef3ff;
+    --aws: #ff9900; --aws-bg: #fff6e8; --ok: #15803d; --ok-bg: #ecfdf3; --warn: #a16207; --warn-bg: #fffbeb;
+    --code-bg: #0b1220; --code-head: #121a2b; --code-fg: #dbe4f0;
+    --shadow: 0 1px 2px rgba(15,23,42,.04), 0 4px 16px rgba(15,23,42,.06);
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: auto; scroll-padding-top: 24px; }
+  body { margin: 0; font: 15.5px/1.75 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; color: var(--fg); background: var(--bg); -webkit-font-smoothing: antialiased; }
+  #progress { position: fixed; top: 0; left: 0; height: 3px; width: 0; z-index: 50; background: linear-gradient(90deg, var(--accent), var(--accent-2), var(--aws)); }
+
+  /* ---------- hero ---------- */
+  .hero { position: relative; overflow: hidden; color: #fff; padding: 56px 0 64px;
+          background: radial-gradient(1200px 400px at 85% -10%, rgba(255,153,0,.35), transparent 60%),
+                      radial-gradient(900px 500px at 0% 120%, rgba(124,58,237,.45), transparent 60%),
+                      linear-gradient(135deg, #0b1220 0%, #13213f 55%, #1d2b5c 100%); }
+  .hero::after { content: ""; position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,.07) 1px, transparent 1px); background-size: 22px 22px; pointer-events: none; }
+  .hero-inner { position: relative; z-index: 1; max-width: 1240px; margin: 0 auto; padding: 0 40px; }
+  .eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; letter-spacing: .04em; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.18); }
+  .eyebrow i { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 4px rgba(34,197,94,.25); }
+  .hero h1 { font-size: 40px; line-height: 1.2; margin: 18px 0 10px; letter-spacing: -.01em; }
+  .hero h1 .grad { background: linear-gradient(90deg, #93c5fd, #c4b5fd 50%, #fdba74); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero .lead { color: #c7d2e5; font-size: 17px; max-width: 760px; margin: 0; }
+  .badges { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .badges span { font-size: 12.5px; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); color: #e2e8f0; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 32px; }
+  .stat { padding: 16px 18px; border-radius: 12px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); backdrop-filter: blur(6px); }
+  .stat b { display: block; font-size: 24px; line-height: 1.2; }
+  .stat span { font-size: 13px; color: #b8c4d9; }
+  .quick { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 22px; }
+  .quick a { color: #fff; text-decoration: none; font-size: 14px; padding: 8px 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.06); transition: .15s; }
+  .quick a.primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; }
+  .quick a:hover { transform: translateY(-1px); background-color: rgba(255,255,255,.14); }
+
+  /* ---------- layout ---------- */
+  .layout { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 36px; padding: 0 40px; }
+  nav { position: sticky; top: 20px; align-self: start; max-height: calc(100vh - 40px); overflow-y: auto; margin-top: -28px; padding: 18px 12px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+  nav .brand { display: block; padding: 2px 10px 12px; margin-bottom: 8px; border-bottom: 1px solid var(--border); color: var(--fg); text-decoration: none; }
+  nav .brand b { display: block; font-size: 16px; line-height: 1.4; }
+  nav .brand span { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+  nav a { display: block; padding: 5px 10px; color: var(--muted); text-decoration: none; border-radius: 8px; font-size: 14px; border-left: 2px solid transparent; transition: .12s; }
+  nav a:hover { color: var(--accent); background: var(--accent-bg); }
+  nav a.active { color: var(--accent); background: var(--accent-bg); border-left-color: var(--accent); font-weight: 600; }
+  nav a.sub { padding-left: 24px; font-size: 13px; }
+  main { min-width: 0; padding: 28px 0 120px; }
+
+  /* ---------- sections ---------- */
+  h2 { display: flex; align-items: center; gap: 12px; font-size: 23px; margin: 52px 0 16px; letter-spacing: -.01em; }
+  h2 .num { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; font-size: 15px; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 4px 12px rgba(37,99,235,.25); flex: none; }
+  main > h2:first-child { margin-top: 8px; }
+  h3 { font-size: 17.5px; margin: 30px 0 10px; }
+  h3::before { content: ""; display: inline-block; width: 4px; height: 16px; margin-right: 10px; vertical-align: -2px; border-radius: 2px; background: var(--aws); }
+  a { color: var(--accent); }
+  ul { padding-left: 22px; }
+  li { margin: 3px 0; }
+  code { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  :not(pre) > code { background: #eef1f6; border: 1px solid var(--border); padding: 1px 6px; border-radius: 6px; color: #1e3a8a; }
+
+  /* ---------- code blocks ---------- */
+  .codeblock { position: relative; margin: 12px 0 18px; border-radius: 12px; overflow: hidden; background: var(--code-bg); box-shadow: var(--shadow); border: 1px solid #1c2740; }
+  .codehead { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--code-head); border-bottom: 1px solid #1c2740; }
+  .codehead .dots { display: flex; gap: 6px; }
+  .codehead .dots i { width: 10px; height: 10px; border-radius: 50%; background: #ff5f57; }
+  .codehead .dots i:nth-child(2) { background: #febc2e; } .codehead .dots i:nth-child(3) { background: #28c840; }
+  .codehead .lang { margin-left: 6px; font: 600 11.5px ui-monospace, Menlo, monospace; letter-spacing: .06em; text-transform: uppercase; color: #8a9bb8; }
+  .copy { margin-left: auto; font-size: 12px; padding: 3px 12px; border: 1px solid #2a3858; background: #17223a; color: #c9d4e6; border-radius: 7px; cursor: pointer; transition: .12s; }
+  .copy:hover { background: #20304f; color: #fff; } .copy.done { color: #4ade80; border-color: #166534; }
+  pre { margin: 0; color: var(--code-fg); padding: 14px 18px; overflow-x: auto; line-height: 1.6; font-size: 13px; }
+  .tok-c { color: #6b7d99; font-style: italic; } .tok-s { color: #a5e3a1; } .tok-k { color: #c4a2ff; }
+  .tok-a { color: #ffcf70; } .tok-n { color: #f9a87a; } .tok-v { color: #7dd3fc; } .tok-f { color: #93c5fd; } .tok-t { color: #f28b9b; }
+
+  /* ---------- tables, callouts ---------- */
+  table { border-collapse: separate; border-spacing: 0; width: 100%; margin: 12px 0 18px; font-size: 14px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); }
+  th, td { padding: 10px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+  tr:last-child td { border-bottom: none; }
+  th { background: #f1f4f9; font-weight: 600; color: #334155; font-size: 13px; }
+  tr:hover td { background: #fafbfe; }
+  .callout { position: relative; padding: 14px 18px 14px 52px; border-radius: 12px; margin: 16px 0; border: 1px solid var(--border); background: var(--card); box-shadow: var(--shadow); }
+  .callout::before { content: "i"; position: absolute; left: 16px; top: 15px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 700 13px Georgia, serif; color: #fff; background: var(--muted); }
+  .callout.tip { border-color: #c7d7fe; background: linear-gradient(180deg, #f5f8ff, #fff); } .callout.tip::before { background: var(--accent); }
+  .callout.warn { border-color: #fde68a; background: var(--warn-bg); } .callout.warn::before { content: "!"; background: var(--warn); }
+  .callout b:first-child { display: block; margin-bottom: 4px; }
+  .callout + .codeblock { margin-top: -6px; }
+
+  /* ---------- steps ---------- */
+  .steps { counter-reset: step; list-style: none; padding-left: 0; margin: 16px 0; }
+  .steps > li { counter-increment: step; position: relative; padding: 0 0 18px 48px; margin: 0; }
+  .steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px; color: var(--accent); background: var(--accent-bg); border: 2px solid #c7d7fe; }
+  .steps > li::after { content: ""; position: absolute; left: 15px; top: 34px; bottom: 4px; width: 2px; background: linear-gradient(#c7d7fe, transparent); }
+  .steps > li:last-child::after { display: none; }
+
+  /* ---------- details ---------- */
+  details { margin: 10px 0; border: 1px solid var(--border); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); overflow: hidden; }
+  details summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; padding: 10px 14px; font: 13px ui-monospace, Menlo, monospace; color: #334155; }
+  details summary::-webkit-details-marker { display: none; }
+  details summary::before { content: "▸"; color: var(--accent); transition: transform .15s; }
+  details[open] summary::before { transform: rotate(90deg); }
+  details summary::after { content: "展开"; margin-left: auto; font: 12px -apple-system, sans-serif; color: var(--accent); }
+  details[open] summary::after { content: "收起"; }
+  html:lang(en) details summary::after { content: "Expand"; }
+  html:lang(en) details[open] summary::after { content: "Collapse"; }
+  details summary:hover { background: #f8faff; }
+  details .codeblock { margin: 0 12px 12px; }
+
+  /* ---------- architecture ---------- */
+  .arch { margin: 18px 0; padding: 22px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow); }
+  .layer { position: relative; border-radius: 12px; padding: 14px 16px 16px; }
+  .layer > .tag { display: inline-block; font-size: 11.5px; font-weight: 700; letter-spacing: .05em; padding: 2px 10px; border-radius: 999px; margin-bottom: 10px; }
+  .layer.client { background: #f8fafc; border: 1px dashed #cbd5e1; } .layer.client .tag { background: #e2e8f0; color: #334155; }
+  .layer.aws { background: var(--aws-bg); border: 1px solid #ffd59a; } .layer.aws .tag { background: var(--aws); color: #fff; }
+  .layer.app { background: #fff; border: 1px solid #c7d7fe; box-shadow: inset 0 0 0 4px #f3f6ff; } .layer.app .tag { background: var(--accent); color: #fff; }
+  .layer .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+  .layer.app .row { grid-template-columns: repeat(4, 1fr); }
+  @media (max-width: 1100px) { .layer.app .row { grid-template-columns: repeat(2, 1fr); } }
+  .box { border-radius: 10px; padding: 10px 14px; background: #fff; border: 1px solid var(--border); }
+  .box h4 { margin: 0 0 2px; font-size: 14px; } .box p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.6; }
+  .flow { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 8px 0; font-size: 12.5px; color: var(--muted); }
+  .flow::before { content: ""; width: 2px; height: 22px; background: linear-gradient(var(--accent), var(--accent-2)); border-radius: 2px; }
+  .flow span { padding: 2px 10px; border-radius: 999px; background: var(--accent-bg); color: var(--accent); }
+
+  /* ---------- chat transcript ---------- */
+  .chatwin { margin: 14px 0; border-radius: var(--radius); border: 1px solid var(--border); background: var(--card); box-shadow: var(--shadow); overflow: hidden; }
+  .chatwin .bar { padding: 10px 16px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--border); background: #fafbfe; display: flex; gap: 8px; align-items: center; }
+  .chatwin .bar i { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; }
+  .chatwin .body { padding: 16px; display: grid; gap: 12px; background: linear-gradient(180deg, #fbfcff, #fff); }
+  .msg { max-width: 82%; padding: 10px 14px; border-radius: 14px; font-size: 14px; line-height: 1.65; }
+  .msg.user { justify-self: end; background: linear-gradient(135deg, var(--accent), #4f46e5); color: #fff; border-bottom-right-radius: 4px; }
+  .msg.agent { justify-self: start; background: #f1f5f9; border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+  .toolcall { justify-self: start; font: 12px ui-monospace, Menlo, monospace; color: var(--warn); background: var(--warn-bg); border: 1px dashed #fcd34d; padding: 4px 10px; border-radius: 8px; }
+  .toolcall.ctx { color: var(--ok); background: var(--ok-bg); border-color: #86efac; }
+
+  /* ---------- misc ---------- */
+  #top { position: fixed; right: 24px; bottom: 24px; width: 42px; height: 42px; border-radius: 50%; border: none; cursor: pointer; color: #fff; font-size: 18px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 6px 18px rgba(37,99,235,.35); opacity: 0; pointer-events: none; transition: .2s; }
+  #top.show { opacity: 1; pointer-events: auto; }
+  footer { margin-top: 60px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
+  @media (max-width: 980px) {
+    .layout { grid-template-columns: 1fr; padding: 0 20px; } nav { position: static; margin-top: 20px; max-height: none; }
+    .hero-inner { padding: 0 20px; } .hero h1 { font-size: 30px; } .stats { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media print { nav, #top, #progress, .copy { display: none; } .layout { display: block; } details { break-inside: avoid; } }
+  .archsvg { padding: 14px; } .archsvg svg { display: block; width: 100%; height: auto; }
+  .cards2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 14px 0 18px; }
+  .cardx { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; background: var(--card); box-shadow: var(--shadow); }
+  .cardx h4 { margin: 0 0 6px; font-size: 15.5px; } .cardx p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.65; }
+  .cardx.orange { border-color: #fed7aa; background: linear-gradient(180deg, #fff7ec, #fff); }
+  .cardx.purple { border-color: #ddd6fe; background: linear-gradient(180deg, #f5f3ff, #fff); }
+  .cardx.blue { border-color: #c7d7fe; background: linear-gradient(180deg, #f5f8ff, #fff); }
+  .cardx.green { border-color: #bbf7d0; background: linear-gradient(180deg, #f0fdf4, #fff); }
+  .pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 9px; border-radius: 999px; background: #eef1f6; color: #475569; margin-left: 6px; vertical-align: 1px; }
+  .pill.blue { background: var(--accent-bg); color: var(--accent); } .pill.ok { background: var(--ok-bg); color: var(--ok); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); } .pill.bad { background: #fef2f2; color: #b91c1c; }
+  @media (max-width: 980px) { .cards2 { grid-template-columns: 1fr; } }
+
+/* ---------- sidebar: tinted panel, chapter / section hierarchy ---------- */
+nav { background: #f1f4f9; border-color: #dfe5ee; }
+nav .brand { border-bottom-color: #dfe5ee; }
+nav a:hover, nav a.active { background: #ffffff; }
+nav a.chap { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--fg); font-weight: 600; font-size: 14px; }
+nav a.chap i { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; font: 700 11.5px/1 -apple-system, sans-serif; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+nav a.chap.active { color: var(--accent); }
+nav a.sub { margin-left: 19px; padding-left: 12px; border-left: 2px solid #d5dce8; border-radius: 0 8px 8px 0; font-size: 13px; color: var(--muted); }
+nav a.sub.active { border-left-color: var(--accent); color: var(--accent); }
+
+/* ---------- additions for the generated module docs ---------- */
+.callout.ok { border-color: #bbf7d0; background: var(--ok-bg); } .callout.ok::before { content: "✓"; background: var(--ok); }
+.callout.bad { border-color: #fecaca; background: #fef2f2; } .callout.bad::before { content: "!"; background: #b91c1c; }
+.callout.console { border-color: #ddd6fe; background: linear-gradient(180deg, #f5f3ff, #fff); } .callout.console::before { content: "▣"; background: var(--accent-2); }
+.callout > p:last-child { margin-bottom: 0; } .callout > p:first-of-type { margin-top: 0; }
+.callout pre { border-radius: 10px; }
+figure.diagram { margin: 18px 0; padding: 18px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow); overflow-x: auto; }
+figure.diagram svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+figure.diagram figcaption { text-align: center; color: var(--muted); font-size: 13px; margin-top: 8px; }
+td code, th code { white-space: nowrap; }
+.table-wrap { overflow-x: auto; }
+nav .modules { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 6px 10px; margin-bottom: 8px; border-bottom: 1px solid var(--border); }
+nav .modules a { font-size: 12px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; border-left-width: 1px; }
+.quick a.on { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; }
+.quick a.lang { margin-left: auto; }
+</style>
+</head>
+<body>
+<div id="progress"></div>
+<header class="hero">
+  <div class="hero-inner">
+    <span class="eyebrow"><i></i>MODULE · MEMORY</span>
+    <h1>Memory · Design</h1>
+    <p class="lead">AgentCore in the AWS China Regions has no Memory. This module fills the gap with a service that is compatible with the native wire protocol and runs in your VPC (FastAPI + Aurora PostgreSQL/pgvector + mem0), plus a client-side glue SDK that routes only the Memory operations to it. This document covers the design trade-offs, the code module by module, the observable behavior and the limitations.</p>
+    <div class="badges"><span>Tested in cn-northwest-1</span><span>5 control plane + 16 data plane operations</span><span>4 built-in strategies + reflection</span><span>Python</span><span>mem0ai 2.2.1</span></div>
+    <div class="quick"><a class="on" href="design-en.html">Design</a><a class="" href="deploy-en.html">Deployment guide</a><a class="" href="guidance-en.html">Developer guide</a><a class="lang" href="design-zh.html">中文</a></div>
+  </div>
+</header>
+<div class="layout">
+<nav>
+  <div class="brand"><b>Memory · Design</b><span>AgentCore for the AWS China Regions</span></div>
+
+<a class="chap" href="#overview"><i>1</i>Overview</a>
+<a class="sub" href="#what-is-missing">1.1 What is missing</a>
+<a class="sub" href="#why-this-project">1.2 Why this project</a>
+<a class="sub" href="#components-at-a-glance">1.3 Components at a glance</a>
+<a class="chap" href="#architecture"><i>2</i>Architecture</a>
+<a class="sub" href="#deployment-architecture">2.1 Deployment architecture</a>
+<a class="sub" href="#component-responsibilities">2.2 Component responsibilities</a>
+<a class="sub" href="#request-sequence-createevent-extraction-retrievememoryrecords">2.3 Request sequence: CreateEvent → extraction → RetrieveMemoryRecords</a>
+<a class="chap" href="#decisions"><i>3</i>Design decisions</a>
+<a class="sub" href="#wire-protocol-compatibility-instead-of-a-new-api">3.1 Wire-protocol compatibility instead of a new API</a>
+<a class="sub" href="#routing-per-operation-instead-of-overriding-the-whole-endpoint">3.2 Routing per operation instead of overriding the whole endpoint</a>
+<a class="sub" href="#iam-authentication-with-a-private-api-gateway">3.3 IAM authentication with a private API Gateway</a>
+<a class="sub" href="#one-aurora-cluster-for-everything">3.4 One Aurora cluster for everything</a>
+<a class="sub" href="#mem0-handles-only-long-term-memory">3.5 mem0 handles only long-term memory</a>
+<a class="chap" href="#walkthrough"><i>4</i>Code walkthrough</a>
+<a class="sub" href="#routing">4.1 Client routing (Python)</a>
+<a class="sub" href="#auth">4.2 Entry point and authentication: private API Gateway</a>
+<a class="sub" href="#api">4.3 API service app.py + service.py</a>
+<a class="sub" href="#storage">4.4 Storage</a>
+<a class="sub" href="#worker">4.5 Extraction worker</a>
+<a class="chap" href="#behaviour"><i>5</i>Behavior</a>
+<a class="chap" href="#gap"><i>6</i>Limitations and caveats of this solution</a>
+<a class="sub" href="#scope">6.1 Scope</a>
+<a class="sub" href="#network">6.2 Network access: the Runtime must use VPC mode</a>
+<a class="sub" href="#implementation-limitations-found-in-code-review">6.3 Implementation limitations (found in code review)</a>
+<a class="chap" href="#deps"><i>7</i>Dependencies and upgrades</a>
+<a class="sub" href="#mem0-mem0ai221-pinned-in-componentsmemorypyprojecttoml">7.1 mem0 (mem0ai==2.2.1, pinned in components/memory/pyproject.toml)</a>
+<a class="sub" href="#botocore-hooks">7.2 botocore hooks</a>
+<a class="sub" href="#other">7.3 Other</a>
+<a class="chap" href="#config"><i>8</i>Configuration reference</a>
+<a class="sub" href="#server-environment-variables-configpysettings">8.1 Server environment variables (config.py:Settings)</a>
+<a class="sub" href="#client-agent-side-environment-variables">8.2 Client (agent-side) environment variables</a>
+<a class="sub" href="#cdk-context-memory-related-infralibconfigts">8.3 CDK context (Memory-related, infra/lib/config.ts)</a>
+<a class="chap" href="#security"><i>9</i>Security</a>
+<a class="sub" href="#authentication-model">9.1 Authentication model</a>
+<a class="sub" href="#infrastructure-checks-cdk_nag">9.2 Infrastructure checks (cdk_nag)</a>
+<a class="sub" href="#risks">9.3 Known risks</a>
+<a class="sub" href="#actor-id">9.4 actorId must come from a verified identity</a>
+<a class="chap" href="#migration"><i>10</i>Migration paths</a>
+<a class="sub" href="#global-regions-china-regions">10.1 Global Regions → China Regions</a>
+<a class="sub" href="#after-native-memory-launches-in-the-china-regions-moving-back-to-native">10.2 After native Memory launches in the China Regions: moving back to native</a>
+<a class="chap" href="#tests"><i>11</i>Test runs</a>
+<a class="sub" href="#issues-found-and-fixed-during-testing">11.1 Issues found and fixed during testing</a>
+</nav>
+<main>
+<div class="callout warn"><b>Disclaimer</b>
+<p>This document and the accompanying code are samples for demonstration and learning purposes, not a production-ready solution. They should not be used directly in production environments or with real data without review, testing and hardening. Practices in this document that refer to "production environments" are hardening suggestions; evaluate whether they apply against your own security, compliance, availability and cost requirements. The AWS resources the sample creates (Aurora, ECS Fargate, API Gateway, NLB, VPC endpoints, NAT gateways and so on) are billed while they exist. Security responsibilities are shared as described in the <a href="https://aws.amazon.com/compliance/shared-responsibility-model/">AWS Shared Responsibility Model</a>.</p>
+</div>
+<p>This document is for architects and engineers who review or extend the code. For deployment and acceptance checks, see the <a href="deploy-en.html">Deployment guide</a>. For integrating with Strands or boto3, the API reference and the sample agent, see the <a href="guidance-en.html">Developer guide</a>.</p>
+<h2 id="overview"><span class="num">1</span>Overview</h2>
+<h3 id="what-is-missing">What is missing</h3>
+<p>Amazon Bedrock AgentCore in the AWS China Regions (cn-north-1 / cn-northwest-1) offers Runtime, Gateway, Identity, Code Interpreter, Browser and Observability, but <strong>not Memory</strong>: none of the 5 control plane and 16 data plane Memory APIs are available. AgentCore Memory provides two layers of memory:</p>
+<ul>
+<li><strong>Short-term memory</strong>: raw events stored per actor / session (conversation messages, agent state snapshots);</li>
+<li><strong>Long-term memory</strong>: facts, preferences, summaries, episodes and reflections that "strategies" extract asynchronously from conversations, stored by namespace and searchable semantically.</li>
+</ul>
+<h3 id="why-this-project">Why this project</h3>
+<p>AgentCore in the China Regions offers Runtime, Gateway, Identity, Code Interpreter, Browser and Observability, but not Memory. This project deploys a Memory service into your own account that <strong>implements the AgentCore Memory API directly</strong> instead of defining a separate interface. Agents written for the global Regions can then use Memory in the China Regions as they are, and when native Memory launches in the China Regions, you can switch back smoothly.</p>
+<p>The project has three goals built around this.</p>
+<h4 id="1-compatible-with-the-global-agentcore-memory-api">1. Compatible with the global AgentCore Memory API</h4>
+<ul>
+<li><strong>All 21 Memory APIs</strong>: 5 control plane and 16 data plane APIs, matching the Memory APIs in the global Regions one to one (generic APIs such as tagging excluded).</li>
+</ul>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Category</th>
+<th>Operations</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Control plane (5)</td>
+<td>CreateMemory, GetMemory, UpdateMemory, DeleteMemory, ListMemories</td>
+</tr>
+<tr>
+<td>Short-term memory / events (6)</td>
+<td>CreateEvent, GetEvent, ListEvents, DeleteEvent, ListSessions, ListActors</td>
+</tr>
+<tr>
+<td>Long-term memory / records (7)</td>
+<td>RetrieveMemoryRecords, ListMemoryRecords, GetMemoryRecord, DeleteMemoryRecord, BatchCreate / BatchUpdate / BatchDeleteMemoryRecords</td>
+</tr>
+<tr>
+<td>Extraction and ingestion (3)</td>
+<td>StartMemoryExtractionJob, ListMemoryExtractionJobs, IngestData</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>Compatible at the wire-protocol level</strong>: request paths, fields, status codes, error types and ID formats match the AWS SDK (botocore) service definitions, so the official SDKs call the service without changes.</li>
+<li><strong>Strategies as in the global Regions</strong>: the four built-in strategies semantic, userPreference, summary and episodic (with reflection) are actually executed; custom (custom prompt) and self-managed strategies can also be created; the rules for namespaces and for variables such as <code>{actorId}</code> / <code>{sessionId}</code> are the same as in the global Regions.</li>
+</ul>
+<p><strong>Benefits:</strong></p>
+<ul>
+<li><strong>Three changes to move an agent over from the global Regions</strong>, with no change to any line of Memory code:</li>
+<li>Add one Python dependency, <code>agentcore-cn</code>;</li>
+<li>Set the environment variable <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> on the Runtime and switch its network to VPC mode; add the execution role to <code>memoryAllowedPrincipals</code> and give it <code>execute-api:Invoke</code> on the Memory API (resource <code>&lt;MemoryApiArn&gt;/prod/*/*</code>) (configuration and IAM, no code);</li>
+<li>If the agent used Bedrock models, switch the model loading to an OpenAI-compatible endpoint.</li>
+</ul>
+<p>Tested to work unchanged: bedrock-agentcore <code>MemoryClient</code>, Strands <code>AgentCoreMemorySessionManager</code>, LangGraph <code>langgraph-checkpoint-aws</code>, boto3. For the full definition and the five checks, see <a href="guidance-en.html#standard">Developer guide · Success criteria</a>.</p>
+<ul>
+<li>
+<p><strong>Almost no changes to switch back after native Memory launches in the China Regions</strong>: uninstall <code>agentcore-cn</code> and remove the environment variable, and the calls go to the native endpoint again with no agent code changes. Existing records can be migrated with the same API (ListMemoryRecords → BatchCreateMemoryRecords; see <a href="#migration">Migration paths</a>).</p>
+</li>
+<li>
+<p><strong>Documentation and samples are directly reusable</strong>: the official AWS Memory documentation, samples and open-source agent code all apply, and your team does not have to learn a new interface.</p>
+</li>
+</ul>
+<h4 id="2-no-impact-on-other-agentcore-components">2. No impact on other AgentCore components</h4>
+<ul>
+<li><strong>Routing by operation name</strong>: <code>agentcore-cn</code> hooks into botocore just before a request is sent and rewrites the target address of these 21 Memory operations only. Runtime, Gateway, Identity, Code Interpreter and Browser calls still go to the native China-Region endpoints.</li>
+<li><strong>No SDK changes, no framework forks</strong>: it takes effect only when the package is installed and the environment variable is set; without the variable it does nothing.</li>
+<li><strong>IAM identity as before</strong>: Memory requests are SigV4-signed with the caller's own IAM credentials, and a private API Gateway (<code>AWS_IAM</code> authorization) verifies the signature and evaluates IAM: the resource policy admits only the listed role ARNs (unlisted ones are explicitly denied), and we recommend that caller roles also have an <code>execute-api:Invoke</code> identity policy. No separate API keys are needed.</li>
+<li><strong>Deployed separately</strong>: the Memory service is its own set of CDK stacks and does not change any AgentCore resource in your account; deleting these stacks leaves the other components unaffected.</li>
+</ul>
+<h4 id="3-data-stays-inside-your-vpc">3. Data stays inside your VPC</h4>
+<ul>
+<li><strong>No public entry point</strong>: the entry point is a private API Gateway reachable only through an <code>execute-api</code> interface VPC endpoint in the deployment VPC; the internal NLB behind it only accepts traffic from the API Gateway VPC link. Traffic from the Runtime (VPC mode) to Memory stays inside the VPC end to end.</li>
+<li><strong>Data stays in your account</strong>: short-term events and long-term records are stored in Aurora PostgreSQL in private subnets, encrypted at rest with automated backups; you decide how long data is kept and when it is deleted.</li>
+<li><strong>Only model calls leave the VPC</strong>: extraction and retrieval call chat / embedding models at an endpoint you choose. With an in-country model service or a self-hosted vLLM in the VPC, data never leaves China. mem0 telemetry is disabled.</li>
+</ul>
+<h4 id="how-this-differs-from-common-self-built-memory-solutions">How this differs from common self-built memory solutions</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>This project</th>
+<th>Common self-built memory solutions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Interface</td>
+<td>AgentCore Memory API implemented as is (21 APIs)</td>
+<td>Custom API / SDK</td>
+</tr>
+<tr>
+<td>Migration from the global Regions</td>
+<td>Three changes; Memory code unchanged</td>
+<td>Rewrite the memory layer</td>
+</tr>
+<tr>
+<td>Frameworks</td>
+<td>Any boto3-based wrapper works (tested: <code>MemoryClient</code>, Strands, LangGraph, boto3)</td>
+<td>Usually only one framework</td>
+</tr>
+<tr>
+<td>After native Memory launches</td>
+<td>Remove the environment variable to switch back</td>
+<td>Change the code again</td>
+</tr>
+<tr>
+<td>Memory capabilities</td>
+<td>Short-term + long-term (4 strategies + reflection), namespaces, IngestData</td>
+<td>Most only do long-term fact retrieval</td>
+</tr>
+<tr>
+<td>Authentication</td>
+<td>IAM as before (API Gateway verifies SigV4)</td>
+<td>Separate API keys, or no authentication</td>
+</tr>
+<tr>
+<td>Verification</td>
+<td>Tested in Ningxia (cn-northwest-1); a fresh deployment following the documentation passed the 5 acceptance checks</td>
+<td>—</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="components-at-a-glance">Components at a glance</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Component</th>
+<th>Code location</th>
+<th>In-house / open source</th>
+<th>In one sentence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>①</td>
+<td>Client routing <code>agentcore-cn</code></td>
+<td><code>sdk/agentcore_cn/_routing.py</code>, <code>_autoload.py</code>, <code>agentcore_cn.pth</code></td>
+<td>In-house</td>
+<td>Hooks into botocore's <code>before-sign</code> event, rewrites the URL of the 21 Memory operations only, and signs them for <code>execute-api</code> instead</td>
+</tr>
+<tr>
+<td>②</td>
+<td>Entry point and authentication</td>
+<td><code>infra/lib/memory-stack.ts</code> (private API Gateway + VPC link + internal NLB)</td>
+<td>AWS managed (API Gateway)</td>
+<td><code>AWS_IAM</code> authorization: API Gateway verifies SigV4, evaluates the resource policy and the caller's identity policy, and passes the verified caller ARN to the service for auditing</td>
+</tr>
+<tr>
+<td>③</td>
+<td>API service</td>
+<td><code>app.py</code>, <code>service.py</code>, <code>serde.py</code>, <code>errors.py</code></td>
+<td>In-house (FastAPI)</td>
+<td>Paths, fields, status codes, error types and ID formats all match the botocore service model</td>
+</tr>
+<tr>
+<td>④</td>
+<td>Storage</td>
+<td><code>migrations/*.sql</code>, <code>engine.py</code>, <code>db.py</code></td>
+<td>AWS managed (Aurora PostgreSQL 17 Serverless v2) + open source (pgvector, mem0)</td>
+<td>Short-term events and the job queue use purpose-built tables; all long-term records go to mem0's pgvector collection</td>
+</tr>
+<tr>
+<td>⑤</td>
+<td>Extraction worker</td>
+<td><code>worker.py</code>, <code>strategies.py</code>, <code>llm.py</code></td>
+<td>In-house scheduling + mem0 extraction + own prompts</td>
+<td>Claims jobs with <code>SKIP LOCKED</code>, runs the 4 built-in strategies and reflection, cleans up expired events</td>
+</tr>
+</tbody>
+</table></div>
+<p>The infrastructure is in <code>infra/lib/foundation-stack.ts</code> (VPC, ECS cluster, Aurora) and <code>infra/lib/memory-stack.ts</code> (the api and worker Fargate services, the internal NLB, the private API Gateway and the <code>execute-api</code> interface VPC endpoint; outputs <code>MemoryEndpoint</code> / <code>MemoryApiArn</code>).</p>
+<h2 id="architecture"><span class="num">2</span>Architecture</h2>
+<h3 id="deployment-architecture">Deployment architecture</h3>
+<figure class="diagram" markdown="0">
+<svg viewBox="0 0 1000 600" xmlns="http://www.w3.org/2000/svg" font-family="Amazon Ember, Helvetica, Arial, sans-serif" font-size="13">
+<defs>
+<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#64748b"/></marker>
+<marker id="arrO" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#ff9900"/></marker>
+<marker id="arrB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#232f3e"/></marker>
+</defs>
+<rect x="10" y="10" width="980" height="580" rx="14" fill="none" stroke="#cbd5e1" stroke-dasharray="6 4"/>
+<text x="26" y="32" fill="#5b6778" font-weight="600">AWS China Regions (cn-north-1 / cn-northwest-1) · Customer account</text>
+<rect x="30" y="150" width="770" height="420" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-dasharray="5 4"/>
+<text x="46" y="172" fill="#5b6778" font-weight="600">VPC (new from agentcore-cn-foundation, or reused with -c vpcId) · private subnets PRIVATE_WITH_EGRESS</text>
+<rect x="300" y="48" width="380" height="80" rx="10" fill="#eef2f7" stroke="#232f3e" stroke-width="1.5"/>
+<text x="490" y="74" text-anchor="middle" font-weight="700">Native AgentCore endpoints (China Regions)</text>
+<text x="490" y="94" text-anchor="middle" fill="#334155">bedrock-agentcore(-control).&lt;region&gt;.amazonaws.com.cn</text>
+<text x="490" y="113" text-anchor="middle" fill="#5b6778" font-size="12">Identity · Code Interpreter · Browser · Gateway · Runtime</text>
+<rect x="50" y="200" width="230" height="170" rx="10" fill="#eef2f7" stroke="#232f3e" stroke-width="1.5"/>
+<text x="165" y="224" text-anchor="middle" font-weight="700">AgentCore Runtime</text>
+<text x="165" y="242" text-anchor="middle" fill="#5b6778" font-size="12">VPC network mode · ARM64 container</text>
+<rect x="58" y="254" width="214" height="40" rx="8" fill="#ffffff" stroke="#94a3b8"/>
+<text x="165" y="279" text-anchor="middle" font-size="12">Agent code (Strands / boto3)</text>
+<rect x="58" y="304" width="214" height="52" rx="8" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
+<text x="165" y="326" text-anchor="middle" font-weight="600">① agentcore-cn SDK</text>
+<text x="165" y="344" text-anchor="middle" font-size="10" fill="#5b6778">Routes by operation, signs execute-api</text>
+<rect x="300" y="196" width="200" height="84" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+<text x="400" y="220" text-anchor="middle" font-weight="700">API Gateway (private, IAM)</text>
+<text x="400" y="239" text-anchor="middle" font-size="12" fill="#334155">AWS_IAM SigV4 · stage prod</text>
+<text x="400" y="256" text-anchor="middle" font-size="11" fill="#5b6778">Via execute-api VPC endpoint</text>
+<text x="400" y="271" text-anchor="middle" font-size="11" fill="#5b6778">HTTPS :443 · VPC CIDR only</text>
+<rect x="300" y="304" width="200" height="60" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+<text x="400" y="328" text-anchor="middle" font-weight="700">Internal NLB</text>
+<text x="400" y="347" text-anchor="middle" font-size="12" fill="#334155">TCP 8080 · VPC link only</text>
+<rect x="520" y="200" width="260" height="230" rx="10" fill="none" stroke="#16a34a" stroke-dasharray="4 3"/>
+<text x="650" y="220" text-anchor="middle" fill="#166534" font-size="12" font-weight="600">ECS cluster (Fargate)</text>
+<rect x="540" y="232" width="220" height="80" rx="10" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
+<text x="650" y="258" text-anchor="middle" font-weight="700">②③ Memory API</text>
+<text x="650" y="277" text-anchor="middle" font-size="12">agentcore-cn-memory api · :8080</text>
+<text x="650" y="296" text-anchor="middle" font-size="11" fill="#5b6778">×2 (testMode ×1) · 1 vCPU / 2 GB</text>
+<rect x="540" y="330" width="220" height="84" rx="10" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
+<text x="650" y="356" text-anchor="middle" font-weight="700">⑤ Extraction worker</text>
+<text x="650" y="375" text-anchor="middle" font-size="12">agentcore-cn-memory worker</text>
+<text x="650" y="394" text-anchor="middle" font-size="11" fill="#5b6778">×1 (scalable) · SKIP LOCKED claims</text>
+<rect x="520" y="456" width="260" height="100" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+<text x="650" y="480" text-anchor="middle" font-weight="700">④ Aurora PostgreSQL 17 Serverless v2</text>
+<text x="650" y="499" text-anchor="middle" font-size="12">pgvector · 0.5–8 ACU · encrypted</text>
+<text x="650" y="518" text-anchor="middle" font-size="11" fill="#334155">memories / events / extraction_jobs</text>
+<text x="650" y="536" text-anchor="middle" font-size="11" fill="#334155">mem0 vector table (long-term records)</text>
+<rect x="50" y="456" width="260" height="44" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+<text x="180" y="483" text-anchor="middle" font-size="11">Secrets Manager (model keys / DB password)</text>
+<rect x="50" y="512" width="260" height="44" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+<text x="180" y="539" text-anchor="middle" font-size="12">NAT gateway · CloudWatch Logs</text>
+<rect x="820" y="300" width="160" height="110" rx="10" fill="#ffffff" stroke="#64748b" stroke-dasharray="5 3"/>
+<text x="900" y="326" text-anchor="middle" font-weight="700">Model endpoint</text>
+<text x="900" y="346" text-anchor="middle" font-size="12">OpenAI-compatible</text>
+<text x="900" y="362" text-anchor="middle" font-size="11" fill="#5b6778">Any compatible service</text>
+<text x="900" y="380" text-anchor="middle" font-size="12">or self-hosted in VPC</text>
+<text x="900" y="396" text-anchor="middle" font-size="11" fill="#5b6778">LLM + Embedding</text>
+<path d="M165,200 L165,150 L300,110" fill="none" stroke="#232f3e" stroke-width="1.6" marker-end="url(#arrB)"/>
+<text x="176" y="146" font-size="12" fill="#232f3e">Non-Memory operations: sent unchanged</text>
+<path d="M272,318 L298,262" fill="none" stroke="#ff9900" stroke-width="2.2" marker-end="url(#arrO)"/>
+<text x="290" y="388" font-size="12" fill="#c2410c">21 Memory operations</text>
+<text x="290" y="404" font-size="12" fill="#c2410c">SigV4 (execute-api) · HTTPS</text>
+<path d="M400,280 L400,302" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+<text x="406" y="296" font-size="10" fill="#5b6778">VPC link</text>
+<path d="M500,325 L538,285" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+<path d="M650,312 L650,328" fill="none" stroke="#64748b" stroke-width="1.2" stroke-dasharray="3 3"/>
+<path d="M600,414 L600,454" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+<path d="M700,414 L700,454" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+<path d="M760,372 L818,360" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+<path d="M760,290 L818,330" fill="none" stroke="#64748b" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+<text x="790" y="428" font-size="11" fill="#5b6778">Extraction / retrieval embedding</text>
+</svg>
+<figcaption>Legend: dark blue = native AgentCore in the China Regions; orange = provided by this solution (numbers match the components table); green = AWS managed services; gray dashed = external model endpoint of your choice</figcaption>
+</figure>
+
+<h3 id="component-responsibilities">Component responsibilities</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Component</th>
+<th>CDK stack / resource</th>
+<th>Default specification</th>
+<th>Responsibilities</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VPC</td>
+<td><code>agentcore-cn-foundation</code></td>
+<td>2 AZs, <code>natGateways=1</code>, VPC flow logs written to CloudWatch Logs; or reuse an existing VPC with <code>-c vpcId</code> (needs private subnets with NAT)</td>
+<td>The Runtime, the <code>execute-api</code> interface VPC endpoint, the NLB, Fargate and Aurora all run in private subnets</td>
+</tr>
+<tr>
+<td>ECS cluster</td>
+<td>Same as above</td>
+<td>The cluster name is <code>&lt;prefix&gt;</code></td>
+<td>Runs api / worker</td>
+</tr>
+<tr>
+<td>Aurora PostgreSQL 17.7</td>
+<td>Same as above</td>
+<td>Serverless v2 0.5–8 ACU; writer + reader (no reader in testMode); encrypted storage; IAM database authentication enabled (the service itself logs in with the generated secret); service connections use TLS with certificate and hostname verification (<code>PGSSLMODE=verify-full</code>; the image bundles the China-Region RDS root certificates in <code>components/memory/certs/</code>); 7-day backups; deletion protection (off in testMode); a snapshot is retained when the stack is deleted (deleted outright in testMode)</td>
+<td>Events, job queue, mem0 vector table</td>
+</tr>
+<tr>
+<td>Memory API</td>
+<td><code>agentcore-cn-memory</code> · <code>ApiService</code></td>
+<td>Fargate 1 vCPU / 2 GB × 2 (× 1 in testMode), deployment circuit breaker with automatic rollback; the security group admits port 8080 only from the NLB security group</td>
+<td>Wire-protocol API, audit log, writing events and enqueueing jobs, retrieval (no authentication; authentication happens in API Gateway)</td>
+</tr>
+<tr>
+<td>Extraction worker</td>
+<td>Same as above · <code>WorkerService</code></td>
+<td>Fargate 1 vCPU / 2 GB × 1, <code>minHealthyPercent=0</code></td>
+<td>Runs strategies asynchronously, cleans up expired events</td>
+</tr>
+<tr>
+<td>Private API Gateway</td>
+<td>Same as above · <code>Api</code> (REST API)</td>
+<td>Endpoint type PRIVATE; <code>AWS_IAM</code> authorization on all methods; resource policy: a request is allowed only if it comes from this VPC's endpoint (<code>aws:SourceVpce</code>) and <code>aws:PrincipalArn</code> matches <code>memoryAllowedPrincipals</code>; a request that does not come from that endpoint, or whose <code>aws:PrincipalArn</code> is not in the list, is always explicitly denied; <code>{proxy+}</code> ANY → HTTP_PROXY through the VPC link to the NLB; stage <code>prod</code>, throttling 200 rps / burst 400; access logging / execution logging not enabled (see <a href="#security">cdk_nag</a>)</td>
+<td>Verifies SigV4 and evaluates IAM; puts the verified <code>$context.identity.userArn</code> into the request header <code>X-AgentCore-CN-Caller</code> for the service (used only for the audit log)</td>
+</tr>
+<tr>
+<td><code>execute-api</code> interface VPC endpoint</td>
+<td>Same as above · <code>ApiEndpoint</code></td>
+<td>Private subnets; <strong>private DNS disabled</strong> (other <code>execute-api</code> traffic in a shared VPC is unaffected); the security group admits port 443 only from the VPC CIDR</td>
+<td>Outputs <code>MemoryEndpoint = https://&lt;rest-api-id&gt;-&lt;vpce-id&gt;.execute-api.&lt;region&gt;.amazonaws.com.cn/prod</code> (resolvable and reachable only inside this VPC) and <code>MemoryApiArn</code></td>
+</tr>
+<tr>
+<td>Internal NLB</td>
+<td>Same as above · <code>Nlb</code></td>
+<td><code>internetFacing: false</code>, TCP 8080; the security group has <strong>no inbound rules</strong> and sets <code>EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic=off</code>, so only VPC link (PrivateLink) traffic reaches it and other hosts in the VPC cannot bypass API Gateway; HTTP health check on <code>/ping</code> every 15 seconds</td>
+<td>Forwards API Gateway requests to the api tasks</td>
+</tr>
+<tr>
+<td>Acceptance host (optional)</td>
+<td>Same as above, <code>-c memoryAcceptanceHost=true</code></td>
+<td>t4g.small, no inbound rules, sign-in through SSM only; its role is added to the resource policy automatically and has an <code>execute-api:Invoke</code> identity policy for this API</td>
+<td>Runs the acceptance scripts inside the VPC (the API is private)</td>
+</tr>
+</tbody>
+</table></div>
+<p>api and worker use <strong>the same image</strong>. The ENTRYPOINT is <code>agentcore-cn-memory</code>, and the ECS command passes only the subcommand (<code>api</code> / <code>worker</code>); see <code>cli.py:main</code>. Both processes run <code>Database.migrate()</code> at startup, serialized with an advisory lock.</p>
+<h3 id="request-sequence-createevent-extraction-retrievememoryrecords">Request sequence: CreateEvent → extraction → RetrieveMemoryRecords</h3>
+<figure class="diagram" markdown="0">
+<svg viewBox="0 0 1000 700" xmlns="http://www.w3.org/2000/svg" font-family="Amazon Ember, Helvetica, Arial, sans-serif" font-size="12">
+<defs>
+<marker id="sa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#475569"/></marker>
+</defs>
+<rect x="20" y="14" width="140" height="46" rx="8" fill="#eef2f7" stroke="#232f3e"/><text x="90" y="34" text-anchor="middle" font-weight="700">Agent</text><text x="90" y="51" text-anchor="middle" font-size="11" fill="#5b6778">+ agentcore-cn</text>
+<rect x="190" y="14" width="140" height="46" rx="8" fill="#fff7ed" stroke="#ff9900"/><text x="260" y="34" text-anchor="middle" font-weight="700">Memory API</text><text x="260" y="51" text-anchor="middle" font-size="10" fill="#5b6778">(via API Gateway + NLB)</text>
+<rect x="360" y="14" width="120" height="46" rx="8" fill="#f0fdf4" stroke="#16a34a"/><text x="420" y="34" text-anchor="middle" font-weight="700">API Gateway</text><text x="420" y="51" text-anchor="middle" font-size="11" fill="#5b6778">Private, AWS_IAM</text>
+<rect x="510" y="14" width="160" height="46" rx="8" fill="#f0fdf4" stroke="#16a34a"/><text x="590" y="34" text-anchor="middle" font-weight="700">Aurora</text><text x="590" y="51" text-anchor="middle" font-size="11" fill="#5b6778">events / extraction_jobs</text>
+<rect x="700" y="14" width="130" height="46" rx="8" fill="#fff7ed" stroke="#ff9900"/><text x="765" y="42" text-anchor="middle" font-weight="700">Worker</text>
+<rect x="850" y="14" width="130" height="46" rx="8" fill="#ffffff" stroke="#64748b" stroke-dasharray="4 3"/><text x="915" y="34" text-anchor="middle" font-weight="700">mem0 + models</text><text x="915" y="51" text-anchor="middle" font-size="11" fill="#5b6778">LLM / Embedding</text>
+<g stroke="#cbd5e1" stroke-dasharray="4 4"><line x1="90" y1="60" x2="90" y2="690"/><line x1="260" y1="60" x2="260" y2="690"/><line x1="420" y1="60" x2="420" y2="690"/><line x1="590" y1="60" x2="590" y2="690"/><line x1="765" y1="60" x2="765" y2="690"/><line x1="915" y1="60" x2="915" y2="690"/></g>
+<rect x="10" y="70" width="980" height="22" fill="#fff7ed"/><text x="18" y="86" font-weight="700" fill="#9a3412">① Write short-term memory (synchronous, milliseconds)</text>
+<line x1="90" y1="112" x2="418" y2="112" stroke="#475569" stroke-width="1.4" marker-end="url(#sa)"/><text x="96" y="106">CreateEvent (SigV4, signing name execute-api)</text>
+<text x="300" y="134" fill="#334155">Check SigV4 + resource / identity policies (403 on failure, never reaches the service)</text>
+<line x1="420" y1="164" x2="262" y2="164" stroke="#475569" stroke-width="1.4" marker-end="url(#sa)"/><text x="276" y="178" fill="#334155">Forward (VPC link → NLB) with X-AgentCore-CN-Caller</text>
+<line x1="260" y1="204" x2="588" y2="204" stroke="#475569" stroke-width="1.4" marker-end="url(#sa)"/><text x="266" y="198">One transaction: INSERT events + create / append PENDING job</text>
+<text x="420" y="222" fill="#5b6778">(not_before = now + 5s debounce; no job for SKIP or no conversational content)</text>
+<line x1="260" y1="244" x2="92" y2="244" stroke="#475569" stroke-width="1.2" stroke-dasharray="5 3" marker-end="url(#sa)"/><text x="110" y="238">201 { event }</text>
+<rect x="10" y="262" width="980" height="22" fill="#fff7ed"/><text x="18" y="278" font-weight="700" fill="#9a3412">② Extract long-term memory asynchronously (eventually consistent, seconds)</text>
+<line x1="765" y1="306" x2="592" y2="306" stroke="#475569" stroke-width="1.4" marker-end="url(#sa)"/><text x="604" y="300">UPDATE … FOR UPDATE SKIP LOCKED (claim as RUNNING)</text>
+<line x1="590" y1="332" x2="763" y2="332" stroke="#475569" stroke-width="1.2" stroke-dasharray="5 3" marker-end="url(#sa)"/><text x="604" y="348">Job + events → unwrapped conversation text</text>
+<line x1="765" y1="376" x2="913" y2="376" stroke="#475569" stroke-width="1.4" marker-end="url(#sa)"/><text x="772" y="370">Run each strategy</text>
+<text x="772" y="391" fill="#334155" font-size="11">semantic / pref: add(infer=True)</text>
+<text x="772" y="404" fill="#334155" font-size="11">summary: LLM merge → add / update</text>
+<text x="772" y="417" fill="#334155" font-size="11">episodic: LLM merge → add / update</text>
+<text x="772" y="430" fill="#334155" font-size="11">reflection: LLM → add</text>
+<line x1="915" y1="452" x2="592" y2="452" stroke="#475569" stroke-width="1.4" marker-end="url(#sa)"/><text x="600" y="446" font-size="11">embeddings → mem0 pgvector</text>
+<line x1="765" y1="472" x2="592" y2="472" stroke="#475569" stroke-width="1.4" marker-end="url(#sa)"/><text x="604" y="486" font-size="11">Each finished strategy → done_strategies; then DONE</text>
+<text x="604" y="499" font-size="11">Failure → PENDING (30s×attempts); FAILED after 3</text>
+<rect x="10" y="506" width="980" height="22" fill="#fff7ed"/><text x="18" y="522" font-weight="700" fill="#9a3412">③ Retrieve long-term memory (synchronous)</text>
+<line x1="90" y1="552" x2="258" y2="552" stroke="#475569" stroke-width="1.4" marker-end="url(#sa)"/><text x="96" y="546">RetrieveMemoryRecords</text>
+<text x="96" y="566" font-size="11" fill="#5b6778">namespace / searchQuery / topK</text>
+<line x1="260" y1="588" x2="913" y2="588" stroke="#475569" stroke-width="1.4" marker-end="url(#sa)"/><text x="440" y="582">mem0.search: embed the query (1 embedding call)</text>
+<line x1="915" y1="614" x2="592" y2="614" stroke="#475569" stroke-width="1.4" marker-end="url(#sa)"/><text x="604" y="630">pgvector cosine similarity + filters on</text>
+<text x="604" y="645">user_id / acn_ns / acn_strategy / metadata</text>
+<line x1="260" y1="664" x2="92" y2="664" stroke="#475569" stroke-width="1.2" stroke-dasharray="5 3" marker-end="url(#sa)"/><text x="100" y="658">200 { memoryRecordSummaries (with score) }</text>
+</svg>
+<figcaption>Memory request sequence. API Gateway verifies the signature of every request and authorizes it (the retrieval request in ③ also goes through API Gateway; it is omitted from the diagram). ② is driven by worker polling: when idle, the worker checks the queue every <code>WORKER_POLL_SECONDS</code>=2 seconds</figcaption>
+</figure>
+
+<div class="callout tip"><b>Eventually consistent</b>
+<p>Long-term records do not exist yet when <code>CreateEvent</code> returns. In this solution the lower bound on latency is "last event + <code>EXTRACTION_DELAY_SECONDS</code> (5 seconds) + polling interval + model call time"; in the customer service agent test run it was about 10 seconds (see <a href="#behaviour">Behavior</a>). Test scripts must wait or poll after writing events before they retrieve.</p>
+</div>
+<h2 id="decisions"><span class="num">3</span>Design decisions</h2>
+<h3 id="wire-protocol-compatibility-instead-of-a-new-api">Wire-protocol compatibility instead of a new API</h3>
+<p>Customer code usually does not build HTTP requests itself; it calls boto3 or higher-level wrappers such as <code>MemoryClient</code>, Strands <code>AgentCoreMemorySessionManager</code> and <code>strands_tools.agent_core_memory</code>. All of these wrappers end up sending the same set of restJson1 requests. As long as the server matches the AgentCore Memory API definition at the HTTP layer, the whole ecosystem works, with no per-framework adaptation.</p>
+<p>What is aligned: paths and HTTP methods (copied from the service model's <code>requestUri</code>), JSON fields, timestamps in epoch seconds, status codes, the <code>x-amzn-ErrorType</code> error header, and the ID formats that the SDK validates (see <a href="#api">4.3</a>). The cost is that the service has to follow the service model as it evolves: when botocore adds fields, unknown fields are ignored, but new operations are not supported automatically.</p>
+<h3 id="routing-per-operation-instead-of-overriding-the-whole-endpoint">Routing per operation instead of overriding the whole endpoint</h3>
+<p>Memory is not a separate boto3 service: it shares <code>bedrock-agentcore</code> (data plane) and <code>bedrock-agentcore-control</code> (control plane) with Runtime, Identity, Code Interpreter, Browser and Gateway.</p>
+<ul>
+<li><code>AWS_ENDPOINT_URL_BEDROCK_AGENTCORE</code> redirects <strong>all</strong> <code>bedrock-agentcore</code> calls, so <code>@requires_access_token</code> (Identity), Code Interpreter sessions and so on would also be hijacked to the self-hosted service.</li>
+<li>The SDK's own <code>BEDROCK_AGENTCORE_DP_ENDPOINT</code> accepts only <code>amazonaws.com(.cn)</code> domains and, like the previous option, applies to the whole data plane; signing also still uses <code>bedrock-agentcore</code>, which API Gateway does not accept.</li>
+</ul>
+<p>So the decision can only be made inside the SDK, by <strong>operation name</strong>: for the 21 Memory operations, rewrite the scheme / host / port, add the endpoint's path prefix (<code>/prod</code>), and sign for <code>execute-api</code> instead; send all other requests unchanged. The only switch is <code>AGENTCORE_CN_MEMORY_ENDPOINT</code>. When it is not set, the SDK does nothing, so the same image works in both the global Regions and the China Regions.</p>
+<h3 id="iam-authentication-with-a-private-api-gateway">IAM authentication with a private API Gateway</h3>
+<p>The client signs with SigV4, but a self-hosted service has no access to the caller's secret key and cannot verify the signature itself. The options compared:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Problem</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The server verifies SigV4 itself</td>
+<td>Needs the caller's secret key; not possible</td>
+</tr>
+<tr>
+<td>Shared API key / JWT</td>
+<td>Extra keys to distribute and rotate; customer code or Runtime configuration has to change</td>
+</tr>
+<tr>
+<td>Network isolation only (security groups)</td>
+<td>Any host in the VPC can read and write all memories</td>
+</tr>
+<tr>
+<td>Presigned STS <code>GetCallerIdentity</code> (used by an early version of this solution)</td>
+<td>The service has to implement verification, caching and the allow list itself; presigned URLs have a replay window and are not bound to an audience; IAM policies are not evaluated</td>
+</tr>
+<tr>
+<td><strong>Private API Gateway + <code>AWS_IAM</code> authorization</strong> (current implementation)</td>
+<td>API Gateway verifies SigV4 and evaluates the resource policy and the caller's identity policy; the service has no authentication code. The cost is one more managed component (billed per request) and an interface VPC endpoint</td>
+</tr>
+</tbody>
+</table></div>
+<p>This solution uses the last option. The SDK only needs to change the signing name of Memory requests to <code>execute-api</code> and still uses the caller's own credentials. Authorization granularity is "may call this API", with no distinction between memories / actors; see <a href="#security">Security</a>.</p>
+<h3 id="one-aurora-cluster-for-everything">One Aurora cluster for everything</h3>
+<p>Relational data, vectors and the job queue all live in the same Aurora PostgreSQL 17 cluster (pgvector included), without adding SQS, OpenSearch or DynamoDB:</p>
+<ul>
+<li><strong>Enqueueing and writing the event happen in the same transaction</strong> (<code>service.py:MemoryService.create_event</code> → <code>_enqueue</code>), so an event can never be written while its job is lost, and no outbox is needed;</li>
+<li><code>FOR UPDATE SKIP LOCKED</code> lets multiple workers claim jobs concurrently without blocking each other;</li>
+<li>One less service to operate; Aurora is available in both China Regions.</li>
+</ul>
+<p>Trade-offs: queue throughput is bounded by the database (sufficient for Memory's write volume); vector search shares the same instance with the transactional load.</p>
+<h3 id="mem0-handles-only-long-term-memory">mem0 handles only long-term memory</h3>
+<p>mem0 OSS provides ready-made capabilities to "extract facts from conversations, write them to a vector store and retrieve them with filters", and supports pgvector natively. This solution divides the work as follows:</p>
+<ul>
+<li><strong>Short-term events, branches, event metadata, job queue</strong>: purpose-built tables, because mem0 has no concept of events / sessions / branches, and <code>ListEvents</code> pagination and branch semantics must be exact;</li>
+<li><strong>Storage, embedding and retrieval of long-term records</strong>: all handed to mem0 (one pgvector collection); the service only maps fields;</li>
+<li><strong>Extraction</strong>: semantic / userPreference go through mem0's <code>add(infer=True)</code>; summary, episodic and reflection generate text with the service's own prompts and then write it as is with <code>add(infer=False)</code>. The reason is that mem0 2.x's extraction prompt only adds records (ADD-only) and also rewrites already structured content into English.</li>
+</ul>
+<p>mem0 is pinned to <code>mem0ai==2.2.1</code> because the service reads and writes mem0's payload fields directly; for the upgrade procedure, see <a href="#deps">Dependencies and upgrades</a>.</p>
+<h2 id="walkthrough"><span class="num">4</span>Code walkthrough</h2>
+<h3 id="routing">4.1 Client routing (Python)</h3>
+<p><strong>Problem</strong>: in an agent, <code>boto3.client("bedrock-agentcore").create_event(...)</code> goes to <code>bedrock-agentcore.&lt;region&gt;.amazonaws.com.cn</code> by default, and that operation does not exist in the China Regions. The call has to be redirected to the self-hosted service, while calls such as <code>get_workload_access_token</code> (Identity) still go to the native endpoint, and customer code must not need changes.</p>
+<p><strong>How it works</strong>: for every request, botocore fires <code>provide-client-params</code> → <code>before-parameter-build</code> → … → <code>before-sign</code> → signing → <code>before-send</code> in turn. A handler registered on <code>before-sign.&lt;service&gt;</code> receives the already built <code>AWSRequest</code>, the <strong>operation name</strong> and the <code>request_signer</code>; it can change the URL and also the signing parameters in the request context. The handler changes the signing name of Memory requests to <code>execute-api</code>; botocore then SigV4-signs the request with the caller's own credentials, and API Gateway verifies the signature.</p>
+<p><strong>Key code</strong></p>
+<p><code>sdk/agentcore_cn/_routing.py</code>: the routing table is split by service name (16 in <code>DATA_PLANE_OPERATIONS</code>, 5 in <code>CONTROL_PLANE_OPERATIONS</code>, combined into <code>_ROUTES</code>), so an operation with the same name in another service is never matched by mistake.</p>
+<div class="codeblock"><pre><code class="language-python"># _routing.py:_make_handler
+def handler(request, operation_name=None, request_signer=None, region_name=None, **kwargs):
+    endpoint = os.environ.get(ENDPOINT_ENV)                 # read on every request: no effect at all when unset
+    if not endpoint or operation_name not in operations:
+        return                                              # non-Memory operation: sent unchanged to the native endpoint
+    request.url = _rewrite(request.url, endpoint)           # swap scheme/host/port, add the path prefix (/prod)
+    # botocore reads the signing name from the request context only after before-sign: sign for API Gateway
+    request.context.setdefault(&quot;signing&quot;, {})[&quot;signing_name&quot;] = SIGNING_NAME   # &quot;execute-api&quot;
+</code></pre></div>
+<ul>
+<li><code>_rewrite</code>: the target endpoint's path, with any trailing <code>/</code> removed, is prepended to the original path as a prefix (for <code>MemoryEndpoint</code>, the prefix is the stage <code>/prod</code>); the query and fragment stay unchanged. The server therefore only has to implement routes with the native API's paths.</li>
+<li><code>_bare_memory_id</code>: on the data plane, memoryId can be a full ARN, and botocore encodes its <code>/</code> as <code>%2F</code> in the path; API Gateway decodes it, so the SDK changes <code>/memories/&lt;ARN&gt;/...</code> to <code>/memories/&lt;memoryId&gt;/...</code> (the last segment of the ARN).</li>
+<li>No extra request headers and no SDK-owned credentials are added; the signature uses the caller credentials that boto3 resolves (the execution role in the Runtime).</li>
+</ul>
+<p><strong>How zero changes are achieved</strong>:</p>
+<ol>
+<li><code>sdk/setup.py:BuildWithPth</code> copies <code>agentcore_cn.pth</code> to the wheel root after <code>build_py</code>, so after <code>pip install</code> the file sits at the root of site-packages;</li>
+<li>At interpreter startup, the <code>import agentcore_cn._autoload</code> in the <code>.pth</code> file runs;</li>
+<li><code>_autoload.py</code>: calls <code>install()</code> only if <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> is set and <code>AGENTCORE_CN_AUTOLOAD</code> is not <code>false</code>; errors are only printed to stderr and never prevent the interpreter from starting;</li>
+<li><code>install()</code>: appends the two handlers to <code>botocore.handlers.BUILTIN_HANDLERS</code> (so every session created afterwards has them), and if <code>boto3.DEFAULT_SESSION</code> already exists, calls <code>register()</code> on it; <code>register(session)</code> adds the handlers to custom sessions created before install.</li>
+</ol>
+<p><strong>What it can do</strong></p>
+<ul>
+<li>Zero code changes: install the package + set one environment variable. All botocore-based wrappers are covered (tested: <code>MemoryClient</code>, Strands <code>AgentCoreMemorySessionManager</code>, LangGraph <code>langgraph-checkpoint-aws</code>, boto3; other wrappers such as <code>strands_tools</code> work the same way but were not tested).</li>
+<li>Only the 21 Memory operations are affected; other AgentCore calls still go to the native endpoints.</li>
+<li>No side effects at all when the environment variable is not set.</li>
+</ul>
+<p><strong>What it cannot do, and risks</strong></p>
+<ul>
+<li>It covers botocore (Python) only. Other languages (TypeScript and so on) and code that builds HTTP requests itself with requests must rewrite the URL themselves and SigV4-sign for <code>execute-api</code>.</li>
+<li>It applies only to clients created after <code>install()</code>. With the <code>.pth</code> file, it is installed as soon as the interpreter starts; if the environment disables <code>.pth</code> files and you call install manually instead, you must call it before creating clients.</li>
+<li>It depends on botocore internals: the event name <code>before-sign.&lt;service&gt;</code>, the handler kwargs (<code>operation_name</code>), the signer reading <code>request.context["signing"]["signing_name"]</code> after <code>before-sign</code>, <code>botocore.handlers.BUILTIN_HANDLERS</code>, and <code>boto3.DEFAULT_SESSION._session</code>. After a major botocore upgrade, the regression tests must be run.</li>
+</ul>
+<p><strong>How it is tested</strong>: <code>sdk/tests/test_routing.py</code>: <code>test_memory_data_plane_is_rerouted</code> (URL rewritten, signing scope is <code>execute-api</code>, no extra identity headers), <code>test_memory_control_plane_is_rerouted</code>, <code>test_memory_arn_in_path_becomes_bare_id</code>, <code>test_query_string_is_kept</code>, <code>test_non_memory_operations_stay_native</code> (still signed for <code>bedrock-agentcore</code>), <code>test_disabled_without_endpoint</code>, <code>test_ingest_data_is_rerouted</code>.</p>
+<h3 id="auth">4.2 Entry point and authentication: private API Gateway</h3>
+<p><strong>Problem</strong>: without the service having access to the caller's secret key, determine which IAM identity a request comes from and whether it may call, and prevent other hosts in the VPC from bypassing this step and reaching the service directly.</p>
+<p><strong>How it works</strong>: the entry point is a private REST API (<code>infra/lib/memory-stack.ts</code>) with <code>AWS_IAM</code> authorization on all methods. API Gateway verifies the request's SigV4 signature, then evaluates the API's resource policy and the caller's identity policy (the same-account and cross-account rules are in the table below); only a request that passes this evaluation is forwarded through the VPC link to the internal NLB and on to the api tasks. The service itself has no authentication code.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Configuration</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>execute-api</code> interface VPC endpoint</td>
+<td>Private subnets of the deployment VPC; private DNS disabled; the security group admits port 443 only from the VPC CIDR</td>
+<td>The private API is reachable only through it; because private DNS is disabled, other <code>execute-api</code> calls in a shared VPC are unaffected, and callers use the hostname that includes the endpoint ID (<code>MemoryEndpoint</code>)</td>
+</tr>
+<tr>
+<td>Resource policy</td>
+<td>Allow <code>execute-api:Invoke</code> when <code>aws:SourceVpce</code> = this endpoint <strong>and</strong> <code>aws:PrincipalArn</code> ArnLike any entry in <code>memoryAllowedPrincipals</code>; Deny when <code>aws:SourceVpce</code> is not this endpoint; Deny when <code>aws:PrincipalArn</code> ArnNotLike the list (same-account callers are denied even if their identity policy allows Invoke)</td>
+<td>Admits only the listed roles, and only from this VPC's endpoint. A same-account caller is admitted if either its identity policy or the resource policy allows it, so the list only takes effect through the explicit Deny</td>
+</tr>
+<tr>
+<td>Identity policy</td>
+<td>The caller's role itself needs <code>execute-api:Invoke</code> on the resource <code>&lt;MemoryApiArn&gt;/prod/*/*</code></td>
+<td>Within the same account the resource policy already admits the caller, but the sample requires this permission on caller roles as well (CDK adds it to the acceptance host role automatically)</td>
+</tr>
+<tr>
+<td>Method authorization</td>
+<td><code>{proxy+}</code> ANY, <code>AWS_IAM</code></td>
+<td>SigV4 is verified on every request</td>
+</tr>
+<tr>
+<td>Integration</td>
+<td>HTTP_PROXY, VPC link → internal NLB (TCP 8080) → api tasks</td>
+<td>API Gateway reaches the tasks over HTTP inside the VPC</td>
+</tr>
+<tr>
+<td>NLB security group</td>
+<td>No inbound rules; <code>EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic=off</code></td>
+<td>Only VPC link (PrivateLink) traffic gets in; other hosts in the VPC cannot connect to the NLB</td>
+</tr>
+<tr>
+<td>Task security group</td>
+<td>Port 8080 admitted only from the NLB security group</td>
+<td>Tasks accept traffic only from the NLB</td>
+</tr>
+<tr>
+<td>Caller propagation</td>
+<td>An integration request parameter writes <code>$context.identity.userArn</code> into the request header <code>X-AgentCore-CN-Caller</code> (overwriting any header of the same name sent by the client)</td>
+<td>The service uses it only for the audit log (<code>app.py:_audit_middleware</code>), never for authorization</td>
+</tr>
+</tbody>
+</table></div>
+<div class="codeblock"><pre><code class="language-ts">// memory-stack.ts (excerpt)
+invoke(iam.Effect.ALLOW, { StringEquals: { 'aws:SourceVpce': endpoint.vpcEndpointId }, ArnLike: { 'aws:PrincipalArn': allowedPrincipals } }),
+invoke(iam.Effect.DENY, { StringNotEquals: { 'aws:SourceVpce': endpoint.vpcEndpointId } }),
+invoke(iam.Effect.DENY, { ArnNotLike: { 'aws:PrincipalArn': allowedPrincipals } }),
+...
+'integration.request.header.X-AgentCore-CN-Caller': 'context.identity.userArn',
+</code></pre></div>
+<ul>
+<li><strong>Fail closed</strong>: <code>memoryAllowedPrincipals</code> is a comma-separated list of IAM role ARNs (<code>arn:aws-cn:iam::&lt;account-id&gt;:role/&lt;name&gt;</code>; wildcards allowed). Outside <code>testMode</code> it is required, otherwise synth fails; <code>arn:aws-cn:iam::&lt;account-id&gt;:role/*</code> is used only in <code>testMode</code> when no value is passed. When the acceptance host is enabled, its role ARN is appended automatically.</li>
+<li>For assumed-role sessions, <code>aws:PrincipalArn</code> is the <strong>role</strong> ARN, so list role ARNs, not <code>assumed-role/.../*</code>. IAM users also work: write <code>arn:aws-cn:iam::&lt;account-id&gt;:user/&lt;name&gt;</code>.</li>
+<li>API Gateway returns 403 for denied requests directly; they never reach the service and do not appear in the service's audit log.</li>
+<li><code>/ping</code> is for the NLB health check (it reaches the tasks directly, not through API Gateway). Through API Gateway, <code>{proxy+}</code> also matches <code>/prod/ping</code>, which likewise requires a SigV4 signature and IAM permission; there is no anonymous entry point.</li>
+</ul>
+<p><strong>What it can do</strong>: the service has no authentication code or caches; signature, expiry and replay protection are all handled by API Gateway's SigV4 verification; IAM policies (resource policy + identity policy) can restrict callers; other hosts in the VPC cannot bypass API Gateway.</p>
+<p><strong>What it cannot do, and risks</strong></p>
+<ul>
+<li><strong>Authorization granularity is the whole API</strong>: once admitted, a caller can access <strong>all</strong> memories and all actors in this service, including the control plane DeleteMemory. <code>bedrock-agentcore:*</code> action / resource-level permissions do not apply; the <code>execute-api:Invoke</code> resource in the resource policy can be narrowed by stage / method / path (for example, to allow only <code>POST /memories/*/retrieve</code>), but the sample does not do this, and there is no way to authorize by memoryId or actorId (the memoryId in the path can be written into the resource ARN, but IAM cannot distinguish an actorId that is in the request body).</li>
+<li>API Gateway access logging / execution logging is not enabled (it needs the account-level API Gateway CloudWatch role, and the sample does not change account-level settings); denied requests show up only in the API Gateway metrics (4XXError), and the caller is not shown.</li>
+<li>At runtime it depends on API Gateway and the interface VPC endpoint; API Gateway has its own quotas (for example, a 29-second integration timeout and a 10 MB payload), which do not exactly match the limits of native Memory.</li>
+</ul>
+<p><strong>How it is tested</strong>: <code>infra/test/app.test.ts</code>: <code>memory API is private, IAM-authorized and reachable only through this VPC endpoint</code> (PRIVATE endpoint, <code>AWS_IAM</code>, resource policy with <code>aws:SourceVpce</code>, the allowed roles and the explicit Deny of unlisted callers, private DNS disabled on the endpoint, NLB with no inbound rules and inbound rules not enforced on PrivateLink traffic), <code>fail closed: the caller allow list is required outside testMode</code>; <code>components/memory/tests/test_hardening.py:test_audit_uses_caller_set_by_api_gateway</code> (the audit log uses <code>X-AgentCore-CN-Caller</code>).</p>
+<h3 id="api">4.3 API service <code>app.py</code> + <code>service.py</code></h3>
+<p><strong>Problem</strong>: make unmodified botocore clients treat the self-hosted service as the native endpoint: paths, parameters, response structures, status codes, error codes and ID formats must all match.</p>
+<p><strong>How it works</strong>: each FastAPI route corresponds to one restJson1 binding in the service model (<code>requestUri</code> + HTTP method); the business logic lives in <code>MemoryService</code>, and synchronous database / mem0 calls run through <code>run_in_threadpool</code>.</p>
+<p><strong>Routes</strong> (<code>app.py:create_app</code>)</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Operation</th>
+<th>Method + path</th>
+<th>Success status code</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CreateMemory</td>
+<td><code>POST /memories/create</code></td>
+<td>202</td>
+</tr>
+<tr>
+<td>ListMemories</td>
+<td><code>POST /memories/</code></td>
+<td>200</td>
+</tr>
+<tr>
+<td>GetMemory</td>
+<td><code>GET /memories/{memoryId}/details</code></td>
+<td>200</td>
+</tr>
+<tr>
+<td>UpdateMemory</td>
+<td><code>PUT /memories/{memoryId}/update</code></td>
+<td>202</td>
+</tr>
+<tr>
+<td>DeleteMemory</td>
+<td><code>DELETE /memories/{memoryId}/delete</code></td>
+<td>202</td>
+</tr>
+<tr>
+<td>CreateEvent</td>
+<td><code>POST /memories/{memoryId}/events</code></td>
+<td>201</td>
+</tr>
+<tr>
+<td>ListActors</td>
+<td><code>POST /memories/{memoryId}/actors</code></td>
+<td>200</td>
+</tr>
+<tr>
+<td>ListSessions</td>
+<td><code>POST /memories/{memoryId}/actor/{actorId}/sessions</code></td>
+<td>200</td>
+</tr>
+<tr>
+<td>ListEvents</td>
+<td><code>POST /memories/{memoryId}/actor/{actorId}/sessions/{sessionId}</code></td>
+<td>200</td>
+</tr>
+<tr>
+<td>GetEvent / DeleteEvent</td>
+<td><code>GET</code> / <code>DELETE /memories/{memoryId}/actor/{actorId}/sessions/{sessionId}/events/{eventId}</code></td>
+<td>200</td>
+</tr>
+<tr>
+<td>RetrieveMemoryRecords</td>
+<td><code>POST /memories/{memoryId}/retrieve</code></td>
+<td>200</td>
+</tr>
+<tr>
+<td>ListMemoryRecords</td>
+<td><code>POST /memories/{memoryId}/memoryRecords</code></td>
+<td>200</td>
+</tr>
+<tr>
+<td>BatchCreate / Update / DeleteMemoryRecords</td>
+<td><code>POST /memories/{memoryId}/memoryRecords/batchCreate</code>, <code>/batchUpdate</code>, <code>/batchDelete</code></td>
+<td>201 / 200 / 200</td>
+</tr>
+<tr>
+<td>GetMemoryRecord</td>
+<td><code>GET /memories/{memoryId}/memoryRecord/{recordId}</code></td>
+<td>200</td>
+</tr>
+<tr>
+<td>DeleteMemoryRecord</td>
+<td><code>DELETE /memories/{memoryId}/memoryRecords/{recordId}</code></td>
+<td>200</td>
+</tr>
+<tr>
+<td>ListMemoryExtractionJobs / StartMemoryExtractionJob</td>
+<td><code>POST /memories/{memoryId}/extractionJobs</code>, <code>/extractionJobs/start</code></td>
+<td>200</td>
+</tr>
+<tr>
+<td>IngestData</td>
+<td><code>POST /memories/{memoryId}/ingest</code></td>
+<td>202</td>
+</tr>
+<tr>
+<td>Health check (not an AgentCore API)</td>
+<td><code>GET /ping</code> → <code>{"status":"Healthy"}</code>, for the NLB health check, not written to the audit log</td>
+<td>200</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong><code>%2F</code> in paths</strong>: actorId can contain <code>/</code>, and on the data plane memoryId can be a full ARN (through agentcore-cn the SDK has already turned it into a bare ID, see <a href="#routing">4.1</a>; the service still accepts both). Starlette routes on the decoded path, so an encoded slash would split one parameter into two segments. <code>_KeepEncodedSlashes</code> (an ASGI wrapper) rebuilds <code>path</code> from <code>raw_path</code>, double-escaping <code>%2F</code>; <code>call()</code> then <code>unquote</code>s the parameters, and <code>serde.memory_id_of</code> cuts an ARN down to the memoryId (<code>rsplit(":memory/", 1)[-1]</code>).</p>
+<p><strong>ID formats</strong> (validated by the SDK / botocore; <code>serde.py</code>, <code>strategies.py</code>, <code>engine.py</code>)</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Format</th>
+<th>Generated in</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>memoryId</td>
+<td><code>&lt;name&gt;-&lt;10 alphanumeric characters&gt;</code></td>
+<td><code>service.create_memory</code> + <code>serde.random_suffix</code></td>
+</tr>
+<tr>
+<td>strategyId</td>
+<td><code>&lt;strategy name&gt;-&lt;10 alphanumeric characters&gt;</code></td>
+<td><code>strategies.normalize</code></td>
+</tr>
+<tr>
+<td>eventId</td>
+<td><code>&lt;13-digit millisecond timestamp&gt;#&lt;8 hex digits&gt;</code>, matches <code>[0-9]+#[a-fA-F0-9]+</code>, sortable lexicographically</td>
+<td><code>serde.new_event_id</code></td>
+</tr>
+<tr>
+<td>memoryRecordId</td>
+<td><code>mem-&lt;mem0 UUID&gt;</code>, 40 characters in total (the API requires the <code>mem-</code> prefix and 40–50 characters)</td>
+<td><code>engine._record_id</code></td>
+</tr>
+<tr>
+<td>jobId</td>
+<td><code>job-&lt;32 hex digits&gt;</code></td>
+<td><code>service._enqueue</code></td>
+</tr>
+<tr>
+<td>sessionId (when omitted)</td>
+<td><code>session-&lt;32 hex digits&gt;</code></td>
+<td><code>service.create_event</code></td>
+</tr>
+<tr>
+<td>ARN</td>
+<td><code>arn:aws-cn:bedrock-agentcore:&lt;region&gt;:&lt;account-id&gt;:memory/&lt;memoryId&gt;</code> (the partition is <code>aws-cn</code> when the Region starts with <code>cn-</code>)</td>
+<td><code>config.Settings.memory_arn</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Names (of memories and strategies) must match <code>[a-zA-Z][a-zA-Z0-9_]{0,47}</code>; <code>eventExpiryDuration</code> ranges from 3 to 365.</p>
+<p><strong>Errors</strong> (<code>errors.py</code>): the response body is <code>{"message": ..., "__type": &lt;code&gt;}</code> with an <code>x-amzn-ErrorType: &lt;code&gt;</code> header, which botocore maps to a <code>ClientError</code> of the same name. The error types actually used are <code>ValidationException</code> (400) and <code>ResourceNotFoundException</code> (404); any uncaught exception returns <code>ServiceException</code> (500). The 403 for authentication / authorization failures is returned by API Gateway and never goes through the service.</p>
+<div class="callout warn"><b>A duplicate CreateMemory name returns ValidationException</b>
+<p>When the name already exists, <code>service.create_memory</code> raises <code>ValidationException("Memory with name … already exists")</code>, not <code>ConflictException</code>. The reason is that the SDK's <code>create_or_get_memory</code> only recognizes this error code and, when it sees it, falls back to <code>list_memories</code>. <code>errors.py</code> defines <code>ConflictException</code> and <code>ServiceQuotaExceededException</code>, but they are not used at present.</p>
+</div>
+<p><strong>Idempotency</strong>: CreateMemory and CreateEvent support <code>clientToken</code> (<code>memories.client_token</code> is unique; <code>events_client_token_idx</code> is a partial unique index on <code>(memory_id, client_token)</code>); on a match, the existing object is returned.</p>
+<p><strong>Pagination</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Operation</th>
+<th>Method</th>
+<th>nextToken content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ListEvents</td>
+<td>Keyset pagination: <code>(event_ts, event_id) &lt; cursor</code>, sorted newest first (Strands then applies <code>reversed()</code>)</td>
+<td>base64(JSON <code>[ts, eventId]</code>)</td>
+</tr>
+<tr>
+<td>ListSessions / ListActors / ListMemories / ListMemoryExtractionJobs</td>
+<td><code>OFFSET … LIMIT size+1</code></td>
+<td>base64(JSON offset)</td>
+</tr>
+<tr>
+<td>ListMemoryRecords</td>
+<td><code>RecordStore.list</code> scans the whole scope (up to <code>MEMORY_LIST_SCAN_LIMIT</code>, default 10000), sorts by <code>createdAt</code> newest first, then slices out <code>offset … offset+size</code></td>
+<td>base64(JSON offset)</td>
+</tr>
+<tr>
+<td>RetrieveMemoryRecords</td>
+<td>No pagination; returns <code>topK</code> records in one call (default 10, range 1–100; out of range returns ValidationException)</td>
+<td>—</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>maxResults</code> ranges from 1 to 100, with a default of 10 for ListMemories and 20 for the others (<code>serde.page_size</code>). nextToken is only base64-encoded, not signed; a client can forge an offset, but that never crosses the memory / actor scope.</p>
+<p><strong>Event payload</strong>: each payload item must contain <strong>exactly</strong> one of <code>conversational</code>, <code>blob</code> and <code>json</code> (<code>_PAYLOAD_TYPES</code>); it is stored as JSONB and returned as is, so Strands' blob state snapshots read back intact. Only events that contain <code>conversational</code> trigger extraction. With <code>includePayloads=false</code>, an empty array is returned.</p>
+<p><strong>Visibility of expired events</strong>: ListEvents / ListSessions / ListActors and GetEvent / DeleteEvent (<code>_load_event</code>) all apply the condition <code>event_ts &gt; now() - eventExpiryDuration</code>, so expired events become invisible before housekeeping physically deletes them, and GetEvent / DeleteEvent return ResourceNotFoundException.</p>
+<p><strong>Event metadata</strong>: stored in <code>events.metadata</code> (JSONB + GIN index). <code>ListEvents.filter.eventMetadata</code> supports <code>EXISTS</code>, <code>NOT_EXISTS</code> and <code>EQUALS_TO</code> (compares <code>stringValue</code>); other operators return ValidationException (<code>service._event_metadata_sql</code>).</p>
+<p><strong>Branches</strong>: when CreateEvent has <code>branch.rootEventId</code>, the service checks that the root event exists in the same session. For <code>ListEvents.filter.branch</code>, <code>_branch_events</code> computes the set of visible events; with <code>includeParentBranches=true</code>, it walks up <code>root_event_id</code> and takes the parent branch's events up to and including the fork point; the name <code>main</code> means the trunk (<code>branch_name IS NULL</code>).</p>
+<p><strong>namespace and namespacePath</strong>: Retrieve / ListMemoryRecords require exactly one of the two (<code>engine.scope_filters</code>).</p>
+<ul>
+<li><code>namespace</code>: a <strong>character prefix</strong> match by default (compatible with the older prefix-based retrieval); with <code>MEMORY_NAMESPACE_MATCH=exact</code> it becomes an exact match (as botocore's documentation describes <code>namespace</code>).</li>
+<li><code>namespacePath</code>: hierarchical match, <code>^&lt;path&gt;$</code> or <code>^&lt;path&gt;/</code>, so sibling paths with the same prefix are never matched by mistake.</li>
+</ul>
+<p><strong>Control plane</strong>: CreateMemory / UpdateMemory complete synchronously and the status is <code>ACTIVE</code> right away (HTTP 202; <code>create_memory_and_wait</code> returns on its first poll). UpdateMemory supports <code>addMemoryStrategies</code> / <code>modifyMemoryStrategies</code> (<code>configuration</code> is merged per stage, <code>strategies._modified_configuration</code>) / <code>deleteMemoryStrategies</code>, <code>eventExpiryDuration</code> and <code>description</code>; <code>addIndexedKeys</code>, <code>namespaceKeys</code> and <code>streamDeliveryResources</code> are stored only. DeleteMemory deletes the <code>memories</code> row in a transaction (<code>events</code> and <code>extraction_jobs</code> are removed through <code>ON DELETE CASCADE</code>), then calls mem0 <code>delete_all(user_id=memoryId)</code> to delete the long-term records, and returns <code>DELETING</code>. Events are deleted together with the memory; long-term records are deleted best-effort: if <code>delete_all</code> fails, only a warning is logged (<code>deleting long-term records of … failed</code>), the request still succeeds, and records may remain in the mem0 collection. <code>encryptionKeyArn</code>, <code>memoryExecutionRoleArn</code>, <code>streamDeliveryResources</code> and <code>tags</code> are stored only (not used).</p>
+<p><strong>Extraction job APIs</strong>: ListMemoryExtractionJobs <strong>returns only FAILED jobs</strong>; StartMemoryExtractionJob can only rerun a FAILED job (reset to PENDING, <code>attempts=0</code>) and cannot start an ad hoc extraction.</p>
+<p><strong>IngestData</strong> (<code>service.ingest_data</code>): validates that <code>actorId</code> / <code>contentTimestamp</code> / <code>source</code> are present; <code>source.inline.payload</code> must be a non-empty list in which each item contains only one of <code>conversational</code> or <code>json</code> (only inline is supported). It <strong>does not write to the <code>events</code> table</strong>: the content goes straight into a new extraction job (<code>extraction_jobs.payload</code>, empty <code>event_ids</code>, <code>not_before = now()</code>), so ListActors / ListSessions / ListEvents do not see it. When <code>sessionId</code> is omitted, a UUID is generated; <code>extractionConfig.namespaceVariables</code> is stored in <code>namespace_vars</code>; <code>metadata</code> is accepted but not used. <code>clientToken</code> is stored in <code>extraction_jobs.client_token</code> (partial unique index on <code>(memory_id, client_token)</code>); calling again with the same token returns the first call's <code>sessionId</code> and does not enqueue again; the idempotency window equals the job retention period (DONE jobs are cleaned up by housekeeping after about 1 day). If the memory has no strategies, nothing is enqueued and a <code>sessionId</code> is still returned. The response is HTTP 202 <code>{"sessionId": ...}</code>.</p>
+<p><strong>What it can do</strong>: unmodified <code>MemoryClient</code>, <code>MemorySessionManager</code>, Strands <code>AgentCoreMemorySessionManager</code>, LangGraph <code>AgentCoreMemorySaver</code> / <code>AgentCoreMemoryStore</code> and boto3 all work (tested in the China Regions); the data plane accepts both memoryId and ARN; branches, event metadata filters, record metadata filters and batch operations are supported, and a single failed item does not fail the whole batch (<code>_failure</code> returns <code>errorCode</code> / <code>errorMessage</code>).</p>
+<p><strong>What it cannot do, and risks</strong></p>
+<ul>
+<li>No tag APIs (<code>TagResource</code> / <code>UntagResource</code> / <code>ListTagsForResource</code>).</li>
+<li>IngestData supports only <code>source.inline</code>; <code>metadata</code> is accepted but not used.</li>
+<li>ListSessions sorts by <code>min(created_at)</code> (write time, not event time).</li>
+<li>ListMemoryRecords uses offset pagination and rescans the whole scope for every page; see <a href="#storage">4.4</a>.</li>
+<li>All callers share all memories (see 4.2).</li>
+</ul>
+<p><strong>How it is tested</strong>: <code>components/memory/tests/test_e2e_sdk.py</code> uses embedded PostgreSQL + pgvector (pgserver), real mem0 and a fake LLM / embedding, and calls the service through agentcore-cn with the unmodified SDK: <code>test_create_memory_shape</code>, <code>test_short_term_events_and_turns</code>, <code>test_branches</code>, <code>test_records_crud_namespaces_and_metadata</code>, <code>test_memory_arn_accepted_and_errors</code> (memoryId in ARN form, blob payloads, 404 / 400 error codes), <code>test_update_memory_strategies</code>, <code>test_create_or_get_memory_returns_existing</code>, <code>test_ingest_data_goes_to_long_term_only</code> (no actor appears, clientToken idempotency enqueues only once, json content is extracted), <code>test_ingest_data_validation</code>.</p>
+<h3 id="storage">4.4 Storage</h3>
+<p><strong>Problem</strong>: short-term events need exact pagination, branch queries and expiry-based cleanup; long-term records need vector search plus AgentCore's namespace prefix / hierarchical matching, strategyId filters and metadata filters, while mem0's native filter language has no "starts with".</p>
+<p><strong>Purpose-built tables</strong> (<code>migrations/001_init.sql</code>, <code>002_event_expiry_index.sql</code>, <code>003_job_progress.sql</code>, <code>004_ingest_data.sql</code>; <code>db.py:Database.migrate</code> runs them in file-name order under <code>pg_advisory_xact_lock(727274)</code> and records the applied versions in <code>schema_migrations</code>)</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Table</th>
+<th>Primary key / indexes</th>
+<th>Key columns</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memories</code></td>
+<td>PK <code>memory_id</code>; <code>name</code> unique; <code>client_token</code> unique</td>
+<td><code>event_expiry_days</code>, <code>status</code>, <code>strategies</code> JSONB (in GetMemory's output shape), <code>extra</code> JSONB (indexedKeys / namespaceKeys / streamDeliveryResources / tags), <code>encryption_key_arn</code>, <code>execution_role_arn</code> (stored only)</td>
+</tr>
+<tr>
+<td><code>events</code></td>
+<td>PK <code>(memory_id, event_id)</code>; <code>events_session_idx (memory_id, actor_id, session_id, event_ts DESC, event_id DESC)</code>; <code>events_client_token_idx</code> (partial unique); <code>events_metadata_idx</code> GIN; <code>events_expiry_idx (memory_id, event_ts)</code></td>
+<td><code>actor_id</code>, <code>session_id</code>, <code>event_ts</code>, <code>payload</code> JSONB, <code>branch_name</code>, <code>root_event_id</code>, <code>metadata</code> JSONB, <code>created_at</code>; FK → memories, cascading delete</td>
+</tr>
+<tr>
+<td><code>extraction_jobs</code></td>
+<td>PK <code>job_id</code>; <code>extraction_jobs_pending_idx (status, not_before)</code>; <code>extraction_jobs_client_token_idx (memory_id, client_token)</code> (partial unique, added in 004)</td>
+<td><code>event_ids TEXT[]</code>, <code>namespace_vars</code> JSONB, <code>strategy_id</code> (NULL = all strategies), <code>status</code> PENDING / RUNNING / DONE / FAILED, <code>attempts</code>, <code>failure_reason</code>, <code>not_before</code>, <code>done_strategies TEXT[]</code> (strategyIds already completed, added in 003), <code>payload</code> JSONB (IngestData content; NULL = regular job; added in 004), <code>client_token</code> (IngestData idempotency token, added in 004); FK → memories, cascading delete</td>
+</tr>
+<tr>
+<td><code>schema_migrations</code></td>
+<td>PK <code>version</code></td>
+<td><code>applied_at</code></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>mem0 collection</strong>: the table name is set by <code>MEM0_COLLECTION</code> (default <code>agentcore_memory_records</code>); mem0 creates the table itself, configured with <code>hnsw: True</code> and vector dimensions = <code>EMBEDDING_DIMS</code>, which <strong>cannot be changed after the first start</strong>. Besides mem0's own fields (<code>data</code>, <code>hash</code>, <code>created_at</code>, <code>updated_at</code>, <code>user_id</code>, <code>agent_id</code>, <code>expiration_date</code>), the payload also stores the mapped fields in the table below.</p>
+<p><strong>Field mapping</strong> (<code>engine.py</code> module docstring, <code>RecordStore._metadata</code>, <code>to_record</code>)</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>AgentCore</th>
+<th>mem0</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memoryRecordId</code></td>
+<td><code>"mem-"</code> + mem0 memory id</td>
+</tr>
+<tr>
+<td><code>memoryId</code></td>
+<td><code>user_id</code> (one scope per Memory resource; <code>get</code> checks <code>user_id</code> to prevent cross-memory reads)</td>
+</tr>
+<tr>
+<td>The record's first namespace</td>
+<td><code>agent_id</code> (keeps mem0's extraction context within the same namespace)</td>
+</tr>
+<tr>
+<td><code>namespaces</code></td>
+<td>metadata <code>acn_namespaces</code> (list) + anchored string <code>acn_ns</code></td>
+</tr>
+<tr>
+<td><code>memoryStrategyId</code></td>
+<td>metadata <code>acn_strategy</code></td>
+</tr>
+<tr>
+<td><code>timestamp</code></td>
+<td>metadata <code>acn_ts</code> (epoch seconds)</td>
+</tr>
+<tr>
+<td><code>expiresAt</code> / <code>recordExpiryDurationDays</code></td>
+<td>mem0 <code>expiration_date</code> (YYYY-MM-DD) + metadata <code>acn_expires</code></td>
+</tr>
+<tr>
+<td>User metadata</td>
+<td><code>m.&lt;key&gt;</code>; <code>stringValue</code> / <code>numberValue</code> / <code>stringListValue</code> are stored as is; <code>dateTimeValue</code> is stored as epoch with the marker <code>m.&lt;key&gt;#dt</code></td>
+</tr>
+<tr>
+<td><code>score</code></td>
+<td>mem0 search's hybrid score: cosine similarity <code>1 − (vector &lt;=&gt; query)</code>, plus a normalized BM25 score (Postgres <code>simple</code> full-text search, when keywords match within the scope) and an entity boost (only if spaCy is installed), divided by the maximum possible value of the enabled signals; with no keyword match, it is the cosine similarity. <code>MEMORY_SEARCH_THRESHOLD</code> filters on cosine similarity before the scores are combined</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>The <code>^ns$</code> prefix trick</strong>: mem0 pgvector translates <code>contains</code> into <code>payload-&gt;&gt;key LIKE '%x%'</code> (mem0 escapes <code>%</code> / <code>_</code>, so underscores in a namespace do not become wildcards). The service stores each namespace as <code>^&lt;namespace&gt;$</code> and concatenates multiple namespaces (<code>_anchor</code>: <code>^a$^b$</code>). Because <code>^</code> appears only at the start of each namespace:</p>
+<div class="codeblock"><pre><code class="language-python"># engine.py:scope_filters
+if namespace:                       # prefix (default): contains &quot;^/users/alice&quot;   exact: contains &quot;^/users/alice$&quot;
+    filters[&quot;acn_ns&quot;] = {&quot;contains&quot;: f&quot;^{namespace}$&quot; if exact else &quot;^&quot; + namespace}
+elif namespace_path:                # hierarchical: &quot;^/users/alice$&quot; or &quot;^/users/alice/&quot;
+    path = namespace_path.rstrip(&quot;/&quot;)
+    filters[&quot;$or&quot;] = [{&quot;acn_ns&quot;: {&quot;contains&quot;: f&quot;^{path}$&quot;}}, {&quot;acn_ns&quot;: {&quot;contains&quot;: f&quot;^{path}/&quot;}}]
+</code></pre></div>
+<p><strong>metadata filters</strong> (<code>_metadata_filters</code>): <code>EQUALS_TO</code> → <code>eq</code> / <code>in</code>; <code>GREATER_THAN(_OR_EQUALS)</code> / <code>LESS_THAN(_OR_EQUALS)</code> / <code>BEFORE</code> / <code>AFTER</code> → numeric comparison; <code>EXISTS</code> → <code>"*"</code>; <code>NOT_EXISTS</code> → <code>$not</code>; <code>CONTAINS</code> pushes only the first value down to pgvector and filters the remaining values again in Python, in which case search fetches <code>4×topK</code> records before filtering. Filters are written in the vector store's dialect because <code>Memory.get_all</code> passes them to pgvector as is.</p>
+<p><strong>Migration 004</strong> (<code>004_ingest_data.sql</code>): adds the <code>payload</code> JSONB and <code>client_token</code> columns to <code>extraction_jobs</code>, plus a partial unique index on <code>(memory_id, client_token) WHERE client_token IS NOT NULL</code>, for IngestData.</p>
+<p><strong>What it can do</strong>: short-term and long-term data live in the same database, with a single backup and restore procedure; memories are isolated from each other by <code>user_id</code>; namespaces support prefix, exact and hierarchical matching.</p>
+<p><strong>What it cannot do, and risks</strong></p>
+<ul>
+<li><strong>The default prefix mode is a character prefix, not aligned to path segments</strong>: <code>namespace="/users/alice"</code> also matches <code>/users/alice2/...</code>. Isolation between actors relies on the caller passing a full path that ends in <code>/</code>, or on using <code>namespacePath</code> / exact mode.</li>
+<li><strong>ListMemoryRecords scans the whole scope for every page</strong>: mem0 pgvector's <code>list()</code> runs <code>SELECT … LIMIT n</code> <strong>with no ORDER BY</strong>, so taking the first n rows yields an arbitrary subset. <code>RecordStore.list</code> therefore has <code>get_all</code> fetch the whole namespace scope (up to <code>MEMORY_LIST_SCAN_LIMIT</code> records, default 10000), sorts it by <code>(createdAt, memoryRecordId)</code> newest first in Python, then slices. As long as the scope holds no more records than the limit, ordering and paging are stable, and both <code>worker._summarize</code> fetching the existing summary and reflection fetching "the 5 most recent episodes" are accurate; the cost is that every page (and every summary / episode / reflection query) reads the whole scope into memory. When the limit is reached, a <code>list scan hit MEMORY_LIST_SCAN_LIMIT</code> warning is logged and ordering beyond the limit is no longer guaranteed; in that case, raise the limit or split the namespaces more finely.</li>
+<li>Fixed dimensions: changing the embedding model requires a new <code>MEM0_COLLECTION</code>, and old records have to be re-imported.</li>
+<li>A record's <code>expiration_date</code> is evaluated at <strong>day</strong> granularity, and mem0 hides expired records in search / get_all; there is no job that physically deletes expired records.</li>
+<li><code>MEM0_HISTORY_DB</code> is a local SQLite file (<code>/tmp</code>) that is lost when a task restarts; the service does not depend on it.</li>
+</ul>
+<p><strong>How it is tested</strong>: <code>test_records_crud_namespaces_and_metadata</code> (batch create / update / delete, namespace / namespacePath, metadata filters), <code>test_memory_arn_accepted_and_errors</code>; <code>test_long_term_extraction_and_retrieval</code> asserts that <code>memoryRecordId</code> starts with <code>mem-</code> and has at least 40 characters.</p>
+<h3 id="worker">4.5 Extraction worker</h3>
+<p><strong>Problem</strong>: in AgentCore Memory, long-term memory is generated asynchronously by strategies. These semantics have to be implemented inside your VPC: multiple replicas never pick up the same job at the same time, consecutive events within a short time are merged into one extraction, failures can be retried and rerun, and the 4 built-in strategies (semantic, userPreference, summary, episodic) and reflection are supported (custom resolves to one of them; self-managed only stores its configuration). Expired short-term events also have to be cleaned up.</p>
+<p><strong>Job queue and debounce</strong></p>
+<div class="codeblock"><pre><code class="language-sql">-- service.py:_enqueue (in the same transaction as INSERT events)
+SELECT job_id FROM extraction_jobs
+ WHERE memory_id=%s AND actor_id=%s AND session_id=%s AND status='PENDING' AND strategy_id IS NULL
+   AND payload IS NULL                                  -- do not merge into IngestData jobs
+ FOR UPDATE SKIP LOCKED LIMIT 1
+-- found: event_ids = array_append(...), namespace_vars ||= new variables, not_before = now() + EXTRACTION_DELAY_SECONDS
+-- none: INSERT a new job, not_before as above
+
+-- worker.py:ExtractionWorker._claim
+UPDATE extraction_jobs SET status='RUNNING', attempts=attempts+1, updated_at=now()
+ WHERE job_id = (SELECT job_id FROM extraction_jobs WHERE status='PENDING' AND not_before &lt;= now()
+                 ORDER BY not_before FOR UPDATE SKIP LOCKED LIMIT 1)
+RETURNING *
+</code></pre></div>
+<ul>
+<li>Enqueue conditions: the memory has strategies configured, the event contains <code>conversational</code>, and <code>extractionMode</code> is not <code>SKIP</code>.</li>
+<li><strong>Debounce</strong>: if the same actor + session already has a PENDING job, the new event is appended to that job and <code>not_before</code> is pushed back. As long as events arrive less than 5 seconds apart, they keep being merged; once a worker claims the job (its status becomes RUNNING), later events go into a new job.</li>
+<li><strong>IngestData jobs</strong>: <code>service.ingest_data</code> inserts a job with <code>payload</code> directly, with <code>not_before = now()</code> (no debounce wait); <code>_enqueue</code> only merges into jobs with <code>payload IS NULL</code>, so ingested content and CreateEvent events of the same session are <strong>never merged</strong> and are extracted separately. When <code>process</code> gets a job whose <code>payload</code> is not empty, it does not query the <code>events</code> table and uses <code>payload</code> as the content of one event.</li>
+<li>When <code>run_once</code> fails: if <code>attempts &gt;= WORKER_MAX_ATTEMPTS</code> (default 3), the job is marked FAILED; otherwise it goes back to PENDING with <code>not_before = now + 30s × attempts</code>. The first 1000 characters of the exception message are stored in <code>failure_reason</code>.</li>
+<li><strong>Idempotency per strategy</strong>: each time <code>process</code> finishes a strategy, it appends that strategy's strategyId to <code>extraction_jobs.done_strategies</code> in a separate transaction (<code>003_job_progress.sql</code>); retries (including StartMemoryExtractionJob rerunning a FAILED job) skip completed strategies and run only the failed ones and those not yet run.</li>
+<li><code>run_forever</code>: sleeps <code>WORKER_POLL_SECONDS</code> when the queue is empty; runs <code>housekeeping()</code> every <code>HOUSEKEEPING_SECONDS</code>.</li>
+</ul>
+<p><strong>Message preparation</strong> (<code>worker._messages</code> / <code>_unwrap</code>): sorts by <code>event_ts, event_id</code> and takes the <code>conversational</code> items. <code>USER</code> / <code>ASSISTANT</code> map to user / assistant; other roles (such as <code>TOOL</code>) are merged into assistant as <code>[tool] …</code>. Strands stores each turn as a JSON <code>SessionMessage</code>, and <code>_unwrap</code> processes the <code>content[]</code> blocks one by one:</p>
+<ul>
+<li><code>text</code> blocks are kept as is;</li>
+<li><code>toolUse</code> is rendered as <code>[tool call] &lt;name&gt;(&lt;input as JSON&gt;)</code>;</li>
+<li><code>toolResult</code> is rendered as <code>[tool result] &lt;text / json content&gt;</code>, or as <code>[tool result (error)] …</code> when <code>status=error</code>;</li>
+<li><code>json</code> items from IngestData: <code>json.content</code> is serialized as JSON text (first 2000 characters) and passed to the strategies as one user message, <code>[json] …</code>;</li>
+<li>Tool calls and tool results are each truncated to the first 2000 characters (<code>_TOOL_TEXT_LIMIT</code>; truncated text ends with <code>…</code>); other blocks (such as <code>reasoningContent</code>) are ignored, and messages that are empty after unwrapping are dropped.</li>
+</ul>
+<p>This way, facts returned by tools (customer profiles, order details and so on) also go into extraction.</p>
+<p><strong>Strategy execution</strong> (<code>worker._apply</code>; <code>strategies.effective_type</code> resolves custom to the corresponding base type)</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Strategy</th>
+<th>Default namespace (<code>strategies.DEFAULT_NAMESPACES</code>)</th>
+<th>Implementation</th>
+<th>Model calls per job</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>semantic</td>
+<td><code>/strategies/{memoryStrategyId}/actors/{actorId}/</code></td>
+<td><code>RecordStore.extract</code> → mem0 <code>add(messages, infer=True, prompt=SEMANTIC_INSTRUCTIONS + appendToPrompt)</code>; collects only results whose event is ADD / UPDATE</td>
+<td>At least 1 LLM call + embedding per namespace</td>
+</tr>
+<tr>
+<td>userPreference</td>
+<td>Same as above</td>
+<td>Same as above, with the instructions replaced by <code>USER_PREFERENCE_INSTRUCTIONS</code> (extract only preferences, ignore general facts)</td>
+<td>Same as above</td>
+</tr>
+<tr>
+<td>summary</td>
+<td><code>/strategies/{memoryStrategyId}/actors/{actorId}/sessions/{sessionId}/</code></td>
+<td><code>_summarize</code>: fetches the existing summary in that namespace and passes it with the new messages to <code>SUMMARY_PROMPT</code>, producing <strong>one rolling summary</strong>; <code>add_raw</code> (<code>infer=False</code>) the first time, <code>update</code> afterwards</td>
+<td>1 LLM call + embedding</td>
+</tr>
+<tr>
+<td>episodic</td>
+<td>Same as above (session level)</td>
+<td><code>_episode</code>: <strong>one episode per session</strong>. When every episode namespace template contains <code>{sessionId}</code> (the default), it first fetches the session's existing episode and passes it with this batch of messages to <code>EPISODE_PROMPT</code> ("Existing episode for this session" + "New messages"), merging them into one episode with the Situation / Intent / Actions / Outcome / Lessons structure: <code>add_raw</code> the first time, <code>update</code> afterwards. When a template does not contain <code>{sessionId}</code>, the episode cannot be located by session, and each batch still appends a new one</td>
+<td>1 LLM call + embedding</td>
+</tr>
+<tr>
+<td>reflection (part of episodic)</td>
+<td><code>reflectionConfiguration.namespaces</code>; actor level by default</td>
+<td>See below</td>
+<td>1 more LLM call</td>
+</tr>
+<tr>
+<td>custom (four overrides)</td>
+<td>Same as its base type</td>
+<td><code>appendToPrompt</code> is appended to the corresponding stage: extraction / consolidation for semantic / pref, consolidation for summary, extraction for episodes, reflection for insights</td>
+<td>Same as the base type</td>
+</tr>
+<tr>
+<td>selfManagedConfiguration</td>
+<td>—</td>
+<td><strong>Not executed</strong>; logged as <code>strategy … is not executed by this service</code>; the configuration is stored and returned by GetMemory</td>
+<td>0</td>
+</tr>
+</tbody>
+</table></div>
+<p>Namespace variables (<code>worker.process</code>): <code>namespace_vars</code> (from <code>CreateEvent.extractionConfig.namespaceVariables</code>) + <code>actorId</code>, <code>sessionId</code>, <code>memoryStrategyId</code>, and the alias <code>strategyId</code>. <code>strategies.resolve_namespace</code> keeps unknown variables verbatim. <code>recordExpirySpecification.recordExpiryDurationDays</code> is passed to mem0 <code>expiration_date</code>. The <code>modelId</code> in a custom strategy is stored only; the model actually used is always <code>LLM_MODEL</code>.</p>
+<p><strong>reflection</strong> (second half of <code>worker._episode</code>):</p>
+<ol>
+<li><code>strategies.actor_scopes</code> truncates each episode namespace template before <code>{sessionId}</code> to derive this actor's scope, for example <code>/episodes/{actorId}/{sessionId}</code> → <code>/episodes/alice/</code>;</li>
+<li>Scopes that end in <code>/</code> are queried with <code>namespacePath</code> (so hierarchical matching works even in exact mode); after excluding the reflection namespace itself, the 5 most recent episodes are taken (<code>RecordStore.list</code> sorts the whole scope, so they really are the 5 most recent);</li>
+<li>The <strong>existing insights</strong> are passed to <code>REFLECTION_PROMPT</code> as well, and the model is asked to output only 1–5 <strong>new</strong> insights;</li>
+<li>The result is split into lines and written as is with <code>add_raw</code>, skipping lines identical to an existing insight. It does not go through mem0's English extraction prompt, so insights are not rewritten into English or dropped as duplicates.</li>
+</ol>
+<p><strong>Models</strong> (<code>llm.py</code>, <code>engine.py</code>): summary / episodic / reflection use <code>llm.build_chat</code>, that is, <code>OpenAICompatibleChat</code> (chat.completions). Every call is limited to <code>maxTokens=2000</code> (<code>MAX_TOKENS</code>; summaries / episodes / insights are all short); retries are capped (<code>MAX_ATTEMPTS=3</code>, that is, OpenAI client <code>max_retries=2</code>), and if the call still fails, the job queue retries the whole job; every call logs <code>llm usage model=… prompt=… completion=…</code> (prompt / completion token counts) at INFO level, so you can tally model usage in the worker log group. For semantic / pref, mem0 calls the same endpoint through its <code>openai</code> LLM configuration. the <code>temperature</code> parameter is passed only if <code>LLM_TEMPERATURE</code> is set (some newer models do not accept it).</p>
+<p><strong>Expiry cleanup</strong> (<code>worker.housekeeping</code>)</p>
+<div class="codeblock"><pre><code class="language-python">with self.db.tx() as cur:
+    cur.execute(&quot;SELECT pg_try_advisory_xact_lock(%s) AS locked&quot;, (727275,))   # transaction-level lock, released on commit/rollback
+    if not cur.fetchone()[&quot;locked&quot;]: return 0                                     # another worker is cleaning up
+    deleted = self._delete_expired_events()        # each batch: DELETE … WHERE ctid IN (… LIMIT EXPIRY_BATCH_SIZE), committed separately
+    cur.execute(&quot;DELETE FROM extraction_jobs WHERE status='DONE' AND updated_at &lt; now() - interval '1 day'&quot;)
+    cur.execute(&quot;UPDATE extraction_jobs SET status='PENDING' WHERE status='RUNNING' AND updated_at &lt; %s&quot;, (now()-15min,))
+</code></pre></div>
+<ul>
+<li>Expiry is evaluated as <code>event_ts &lt; now() - make_interval(days =&gt; memories.event_expiry_days)</code>, using the <strong>event timestamp</strong>, not the write time.</li>
+<li>Deleting in batches avoids long transactions that lock the table; a job that has been RUNNING for more than 15 minutes is treated as left behind by a crashed worker and reset to PENDING. So a slow job that really is still running after more than 15 minutes may be run a second time by another worker.</li>
+<li>Long-term records are not affected by <code>eventExpiryDuration</code>.</li>
+</ul>
+<p><strong>What it can do</strong>: workers scale horizontally (just raise the desiredCount of <code>WorkerService</code>); consecutive conversation turns are merged into one extraction, saving model calls; retries never re-execute completed strategies; each model call has a token limit and usage logging; failed jobs can be queried (ListMemoryExtractionJobs) and rerun after the cause is fixed (StartMemoryExtractionJob); reflection supports custom namespaces and also works in exact mode.</p>
+<p><strong>What it cannot do, and risks</strong></p>
+<ul>
+<li><strong>Idempotency granularity is the strategy</strong>: <code>done_strategies</code> only records whether a whole strategy has completed. If a semantic / pref strategy configured with multiple namespaces fails partway through, the retry reruns all namespaces of that strategy, and namespaces that were already written may get duplicates.</li>
+<li><strong>This service merges episodes per session instead of deciding "whether the episode is complete"</strong>: each debounce batch calls the model once to merge the episode and triggers one reflection; when the episode namespace template does not contain <code>{sessionId}</code>, each batch still appends a new one. Any session with conversation produces an episode.</li>
+<li><strong>Tool results go into long-term memory (PII)</strong>: customer profiles, orders and other data returned by tools are extracted into long-term records. If you do not want them stored, constrain what is extracted with the custom strategy's <code>appendToPrompt</code>, or do not write tool results into events on the agent side.</li>
+<li>mem0 OSS 2.x extraction only adds records, so semantic / pref can produce near-duplicate records; clean them up periodically with BatchDelete, or constrain the extraction granularity with <code>appendToPrompt</code>.</li>
+<li><code>extraction_jobs.strategy_id</code> is currently never written with a non-NULL value (jobs are enqueued per memory only); this column and the <code>strategyId</code> filter of ListMemoryExtractionJobs are reserved for future use.</li>
+<li>All strategies share one <code>LLM_MODEL</code>; different strategies cannot use different models.</li>
+</ul>
+<p><strong>How it is tested</strong>: <code>tests/test_strategies.py</code>: <code>test_builtin_defaults</code>, <code>test_custom_override_shape_and_prompt</code>, <code>test_episodic_reflection_namespaces</code>, <code>test_resolve_namespace_keeps_unknown_variables</code>, <code>test_invalid</code>, <code>test_strands_session_messages_are_unwrapped</code> (toolUse / toolResult are rendered and kept), <code>test_long_tool_results_are_clipped</code>, <code>test_actor_scopes_follow_custom_episode_namespaces</code>; <code>test_e2e_sdk.py</code>: <code>test_long_term_extraction_and_retrieval</code> (two events in the same session produce only 1 job; the second summary batch is an update, not an addition), <code>test_memory_session_manager</code>, <code>test_episodic_reflection_with_custom_namespaces</code>, <code>test_one_episode_per_session_across_batches</code> (two batches of events in one session yield only 1 episode), <code>test_retry_does_not_rewrite_finished_strategies</code> (summary fails the first time; the retry does not write the episode again), <code>test_list_memory_records_pages_are_stable</code> (12 records paged at 5 per page, with no duplicates or gaps); <code>tests/test_housekeeping.py</code>: <code>test_expired_events_are_hidden_then_deleted</code> (batch size set to 1 to cover the batch loop; GetEvent returns 404 for expired events). Live verification in the China Regions uses <code>tests/live/memory_strategies_probe.py</code> and <code>memory_expiry_probe.py</code>.</p>
+<h2 id="behaviour"><span class="num">5</span>Behavior</h2>
+<p>The following is the behavior you can observe when using this solution. The descriptions follow the code; items marked "Tested" are reference results from runs of the customer service agent (<a href="guidance-en.html#sample">Developer guide · Sample</a>).</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Behavior</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Extraction latency</td>
+<td>Last event + 5 s debounce + ≤2 s polling + model time (each strategy calls the model serially). Tested: records had appeared about 10 s after the last turn. Poll after writing events before retrieving</td>
+</tr>
+<tr>
+<td>semantic records</td>
+<td>Natural-language sentences extracted by mem0; the instructions ask for the language of the conversation. Tested: 6 facts, all Chinese sentences</td>
+</tr>
+<tr>
+<td>userPreference records</td>
+<td>One natural-language sentence, with no structure such as context / categories. Tested: 1 record: "用户偏好使用中文交流，并希望回复采用要点式、简短的格式" (English: the user prefers to communicate in Chinese and wants replies in a short, bullet-point format)</td>
+</tr>
+<tr>
+<td>summary records</td>
+<td><strong>One</strong> rolling summary per namespace (free text: key points, completed items, open questions); later batches update that one record. Tested: 1 narrative summary</td>
+</tr>
+<tr>
+<td>episodic records</td>
+<td>One episode per session: when the namespace template contains <code>{sessionId}</code> (the default), later batches merge into and update that one record; each debounce batch triggers one merge and one reflection; when the template does not contain <code>{sessionId}</code>, each batch appends a new one. Whether an episode is "complete" is not judged; any conversation produces one. Tested: 1 episode (situation / intent / actions / outcome / lessons) + 6 reflection insights in Chinese</td>
+</tr>
+<tr>
+<td>Stored namespace form</td>
+<td>Resolved from the template as is, with no trailing <code>/</code> added (the built-in default templates themselves end with <code>/</code>); retrieval is unaffected in prefix mode, while exact mode requires an identical string. Tested: <code>/users/alice/facts</code></td>
+</tr>
+<tr>
+<td>Tool results go into extraction (mind PII)</td>
+<td><code>_unwrap</code> renders toolUse as <code>[tool call] name(input JSON)</code> and toolResult as <code>[tool result] text</code> (error results are marked separately), each truncated to 2000 characters, before extraction; conversational text with the role <code>TOOL</code> goes in as <code>[tool] …</code>. Tested: the facts included the name / email / phone / account status from <code>lookup_customer</code> and two orders from <code>get_order_history</code>. Customer data returned by tools goes into long-term memory; if you do not need it, constrain it with the custom strategy's prompt, or do not write tool results into events</td>
+</tr>
+<tr>
+<td>Extraction errors</td>
+<td>Errors happen (for example, treating an offer made by the agent as the user's request), depending on <code>LLM_MODEL</code> and the prompts; you can correct them with BatchUpdate / Delete. No wrong extractions were found in the tested alice records, but treat extraction as error-prone</td>
+</tr>
+<tr>
+<td>Relevance score</td>
+<td>mem0 hybrid score: equal to the cosine similarity when there is no keyword match, and (cosine + BM25) / 2 when there is one; the range depends on the embedding model; <code>MEMORY_SEARCH_THRESHOLD</code> defaults to 0. Calibrate the threshold for your own embedding model; if it is too high, all records are filtered out. Tested (<code>relevance_score=0.2</code>): 5 records injected in session 2</td>
+</tr>
+<tr>
+<td>Strands blob state snapshots</td>
+<td>blobs are stored and returned as is as JSONB, metadata is stored as is, and ListEvents supports <code>EQUALS_TO</code> filters; blobs do not trigger extraction</td>
+</tr>
+<tr>
+<td>Event expiry</td>
+<td>ListEvents / ListSessions / ListActors / GetEvent / DeleteEvent hide expired events immediately, and housekeeping deletes them physically; long-term records are unaffected</td>
+</tr>
+<tr>
+<td>Injected retrieval results</td>
+<td>The service stores only what the client sends; the <code>&lt;user_context&gt;</code> that Strands injects into the context is not written to short-term memory</td>
+</tr>
+<tr>
+<td>Actor isolation</td>
+<td>Relies on <code>{actorId}</code> in the namespace template; memories are isolated from each other by <code>user_id</code> (for the caveats of character-prefix matching, see <a href="#storage">4.4</a>)</td>
+</tr>
+<tr>
+<td>CreateMemory / UpdateMemory</td>
+<td>Complete synchronously, <code>ACTIVE</code> right away</td>
+</tr>
+<tr>
+<td>ListEvents order</td>
+<td>Newest first</td>
+</tr>
+<tr>
+<td>eventId shape</td>
+<td>13-digit milliseconds + <code>#</code> + 8 hex digits (matches <code>[0-9]+#[a-fA-F0-9]+</code>)</td>
+</tr>
+<tr>
+<td>Pagination</td>
+<td>ListMemoryRecords and ListSessions / ListActors / ListMemories use offset pagination; ListEvents uses keyset pagination; Retrieve returns only topK records (see <a href="#api">4.3</a>)</td>
+</tr>
+<tr>
+<td>IngestData</td>
+<td>Writes no events, so ListActors / ListSessions / ListEvents do not see it; the content goes into long-term extraction as a separate extraction job; <code>clientToken</code> idempotency (see <a href="#api">4.3</a>)</td>
+</tr>
+<tr>
+<td>ListSessions for an actor with no events</td>
+<td>Returns an empty list (including for actors that do not exist and actors that only used IngestData)</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="gap"><span class="num">6</span>Limitations and caveats of this solution</h2>
+<h3 id="scope">Scope</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Aspect</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Delivery</td>
+<td>Deployed in your account (CDK) and operated by you</td>
+</tr>
+<tr>
+<td>API</td>
+<td>21 Memory operations (5 control plane, 16 data plane); no tag APIs (<code>TagResource</code> / <code>UntagResource</code> / <code>ListTagsForResource</code>); <code>tags</code> on CreateMemory are stored only</td>
+</tr>
+<tr>
+<td>Client</td>
+<td>Requires installing <code>agentcore-cn</code> (Python) and setting <code>AGENTCORE_CN_MEMORY_ENDPOINT</code>; other languages must implement the routing themselves</td>
+</tr>
+<tr>
+<td>Authentication and authorization</td>
+<td>Private API Gateway <code>AWS_IAM</code>: SigV4 verification + resource policy (list of role ARNs, restricted to the VPC endpoint, explicit Deny for unlisted callers); a caller identity policy is recommended (required cross-account); authorization granularity is the whole API, so an admitted caller can access all memories</td>
+</tr>
+<tr>
+<td>Network</td>
+<td>Private API Gateway (through the <code>execute-api</code> interface VPC endpoint in the deployment VPC, HTTPS 443) → VPC link → internal NLB → api tasks; the Runtime <strong>must</strong> use VPC network mode (see <a href="#network">Network access</a> below)</td>
+</tr>
+<tr>
+<td>Storage / encryption</td>
+<td>Aurora storage encryption (AWS managed key); <code>encryptionKeyArn</code> is stored only</td>
+</tr>
+<tr>
+<td>Extraction model and prompts</td>
+<td>Your choice (OpenAI-compatible endpoint); the wording and number of records depend on the model and prompts</td>
+</tr>
+<tr>
+<td>Strategies</td>
+<td>semantic / userPreference / summary / episodic (+reflection) and custom overrides are all executed; <strong>self-managed only stores the configuration and is not executed</strong></td>
+</tr>
+<tr>
+<td>Long-term memory consolidation</td>
+<td>mem0 OSS 2.x only adds records, so near-duplicates can appear; summary: one per namespace; episode: one per session; reflection skips identical lines</td>
+</tr>
+<tr>
+<td>Record shape</td>
+<td>All free text (see <a href="#behaviour">Behavior</a>)</td>
+</tr>
+<tr>
+<td>Stream delivery</td>
+<td><code>streamDeliveryResources</code> is stored only; nothing is delivered</td>
+</tr>
+<tr>
+<td>Pagination</td>
+<td>ListMemoryRecords uses offset pagination (newest first, stable order; every page scans the whole scope, up to <code>MEMORY_LIST_SCAN_LIMIT</code>); Retrieve returns only topK records</td>
+</tr>
+<tr>
+<td>Namespace semantics</td>
+<td>Character prefix by default, switchable to exact; namespacePath matches hierarchically</td>
+</tr>
+<tr>
+<td>Memory resource status</td>
+<td>Synchronous; DeleteMemory returns <code>DELETING</code>, events are deleted with the memory, and long-term records are deleted best-effort (a failure only logs a warning; records may remain)</td>
+</tr>
+<tr>
+<td>Cross-account access</td>
+<td>Not tested (<code>memoryAllowedPrincipals</code> can list role ARNs from other accounts, but the callers must also come through that endpoint inside the deployment VPC; the sample was verified only within one account)</td>
+</tr>
+<tr>
+<td>Observability</td>
+<td>CloudWatch Logs (one log group each for api and worker, retained for 1 month), Container Insights, API Gateway / NLB / Aurora metrics (API Gateway access logging not enabled); spans from the Runtime side still go to <code>aws/spans</code></td>
+</tr>
+<tr>
+<td>Availability</td>
+<td>Depends on your deployment: 2 api replicas, 1 worker replica, Aurora writer + reader</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="network">Network access: the Runtime must use VPC mode</h3>
+<p>The Memory entry point in this solution is a <strong>private API Gateway</strong>, reachable only through the <code>execute-api</code> interface VPC endpoint in the deployment VPC (the <code>MemoryEndpoint</code> hostname resolves only inside that VPC). A Runtime in PUBLIC mode cannot reach it, so the Runtime must switch to VPC network mode (private subnets of the deployment VPC, with a security group that allows outbound 443 to the VPC CIDR, that is, to the endpoint). The access options:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Approach</th>
+<th>Assessment</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(a) Private API Gateway (<code>AWS_IAM</code>) + VPC link + internal NLB, Runtime in VPC mode (<strong>current implementation</strong>)</td>
+<td>CDK default; API Gateway endpoint type PRIVATE, resource policy restricted to this VPC's endpoint and the listed roles; the NLB only accepts VPC link traffic</td>
+<td>The service is not exposed outside the VPC; API Gateway verifies SigV4 and evaluates IAM; the cost is configuring VPC network mode on the Runtime, plus API Gateway (billed per request) and an interface VPC endpoint (billed per hour)</td>
+</tr>
+<tr>
+<td>(b) Regional (REGIONAL) API Gateway, Runtime stays in PUBLIC mode</td>
+<td>Change the endpoint type to REGIONAL, everything else unchanged</td>
+<td>The entry point is reachable from the internet (SigV4 + IAM still required), and Memory content travels over public HTTPS; <strong>not implemented</strong>; you would need to evaluate it yourself and at least add WAF and source restrictions in the resource policy</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="implementation-limitations-found-in-code-review">Implementation limitations (found in code review)</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+<th>Location</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ListMemoryRecords offset pagination</td>
+<td>Every page scans the whole scope, then sorts and slices; once the record count exceeds <code>MEMORY_LIST_SCAN_LIMIT</code> (default 10000), ordering is no longer guaranteed (a warning is logged)</td>
+<td><code>engine.py:RecordStore.list</code></td>
+</tr>
+<tr>
+<td>Idempotency granularity is the strategy</td>
+<td>If a strategy with multiple namespaces fails partway through, the retry reruns all namespaces of that strategy</td>
+<td><code>worker.py:process</code></td>
+</tr>
+<tr>
+<td>Episode merging depends on <code>{sessionId}</code></td>
+<td>When the episode namespace template does not contain <code>{sessionId}</code>, each batch appends a new one; whether an episode is complete is not judged</td>
+<td><code>worker.py:_episode</code></td>
+</tr>
+<tr>
+<td>Tool results contain PII</td>
+<td>Tool calls / results (each truncated to 2000 characters) go into extraction, so customer data may be written into long-term memory</td>
+<td><code>worker.py:_unwrap</code></td>
+</tr>
+<tr>
+<td>Character prefix</td>
+<td>Default <code>namespace</code> matching is not aligned to path segments</td>
+<td><code>engine.py:scope_filters</code></td>
+</tr>
+<tr>
+<td>Single model</td>
+<td>All strategies share <code>LLM_MODEL</code>; the <code>modelId</code> of a custom strategy is not used</td>
+<td><code>llm.py</code>, <code>engine.py:mem0_config</code></td>
+</tr>
+<tr>
+<td>Retrieval boosting</td>
+<td>Without spaCy, BM25 still runs Postgres <code>simple</code> full-text search on the raw text (no lemmatization; Chinese has no spaces between words, so it almost never matches); the entity boost depends on spaCy's English model, which the image does not install by default; if you need it, install the pinned versions <code>mem0ai[nlp]==2.2.1</code> and <code>spacy==3.8.7</code> and preinstall <code>en_core_web_sm-3.8.0</code></td>
+<td><code>Dockerfile</code></td>
+</tr>
+<tr>
+<td>Embedding dimensions</td>
+<td><code>EMBEDDING_DIMS</code> cannot be changed after the first start</td>
+<td>mem0 collection</td>
+</tr>
+<tr>
+<td>Record expiry</td>
+<td>Hidden at read time at day granularity; no physical cleanup</td>
+<td>mem0 <code>expiration_date</code></td>
+</tr>
+<tr>
+<td>Long-term records on DeleteMemory</td>
+<td>If mem0 <code>delete_all</code> fails, only a warning is logged, the request still returns success, and records may remain</td>
+<td><code>engine.py:RecordStore.delete_all</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Issues already fixed:</p>
+<ul>
+<li>Tool calls / tool results go into extraction: <code>_unwrap</code> renders <code>[tool call]</code> / <code>[tool result]</code>, each truncated to 2000 characters.</li>
+<li>GetEvent / DeleteEvent hide expired events, consistent with ListEvents.</li>
+<li>Stable ListMemoryRecords ordering: the whole scope is scanned, sorted newest first and then sliced, which also makes reflection's "5 most recent episodes" accurate.</li>
+<li>One episode per session: later batches merge into and update it, instead of adding one per batch (the namespace must contain <code>{sessionId}</code>).</li>
+<li>Idempotent retries per strategy: <code>extraction_jobs.done_strategies</code> (migration 003) records completed strategies, and retries skip them.</li>
+</ul>
+<h2 id="deps"><span class="num">7</span>Dependencies and upgrades</h2>
+<h3 id="mem0-mem0ai221-pinned-in-componentsmemorypyprojecttoml">mem0 (<code>mem0ai==2.2.1</code>, pinned in <code>components/memory/pyproject.toml</code>)</h3>
+<p>mem0 interfaces used by the service (all in <code>engine.py</code>):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Interface</th>
+<th>Usage</th>
+<th>Behavior relied on</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Memory.from_config(dict)</code></td>
+<td><code>build_mem0</code>: <code>llm</code> (<code>openai</code>), <code>embedder</code> (<code>openai</code>, with <code>embedding_dims</code>), <code>vector_store</code> (<code>pgvector</code>, <code>connection_string</code>, <code>collection_name</code>, <code>embedding_model_dims</code>, <code>hnsw: True</code>), <code>history_db_path</code></td>
+<td>Configuration key names; how the pgvector collection's table is created</td>
+</tr>
+<tr>
+<td><code>add(messages, user_id=, agent_id=, metadata=, infer=, prompt=, expiration_date=)</code></td>
+<td><code>add_raw</code> (<code>infer=False</code>), <code>extract</code> (<code>infer=True</code>, with <code>prompt</code> as custom instructions)</td>
+<td>Returns <code>{"results":[{"id", "event"}]}</code>; <code>event</code> is ADD / UPDATE; the <code>prompt</code> argument is appended to mem0's extraction prompt</td>
+</tr>
+<tr>
+<td><code>update(id, text=, metadata=)</code></td>
+<td>BatchUpdate, summary updates</td>
+<td>Metadata merge semantics; re-embedding when the text changes</td>
+</tr>
+<tr>
+<td><code>delete(id)</code> / <code>delete_all(user_id=)</code></td>
+<td>Deleting records / DeleteMemory</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>get(id)</code></td>
+<td>GetMemoryRecord, and ownership checks before delete / update</td>
+<td>Returned items include <code>user_id</code>, <code>agent_id</code>, <code>memory</code>, <code>metadata</code>, <code>created_at</code></td>
+</tr>
+<tr>
+<td><code>search(query, top_k=, filters=, threshold=)</code></td>
+<td>Retrieve</td>
+<td>Meaning of <code>score</code> (normalized blend of cosine similarity with BM25 / entity boost); <code>threshold</code> filters only the cosine part; <code>threshold</code> must be between 0 and 1; expired records are hidden automatically</td>
+</tr>
+<tr>
+<td><code>get_all(filters=, top_k=)</code></td>
+<td>ListMemoryRecords, summary / reflection queries</td>
+<td>filters are pushed down to pgvector <strong>as is</strong> (<code>$or</code>, <code>$not</code>, <code>"*"</code>, <code>contains</code>, <code>eq</code>, <code>in</code>, <code>gt</code> …); <code>contains</code> escapes LIKE wildcards; no ordering (so <code>RecordStore.list</code> fetches the whole scope, up to <code>MEMORY_LIST_SCAN_LIMIT</code>, and sorts it itself)</td>
+</tr>
+</tbody>
+</table></div>
+<p>The tests also depend on mem0 internals: <code>tests/conftest.py:FakeMem0LLM</code> splits its input on the <code>## New Messages</code> / <code>## Observation Date</code> section markers in mem0's extraction prompt.</p>
+<p><strong>Upgrade procedure</strong></p>
+<ol>
+<li>Read mem0's changelog, focusing on the signatures and return structures of <code>add</code> / <code>search</code> / <code>get_all</code>, the filters dialect, payload field names, how the pgvector table is created, and the default <code>top_k</code> / <code>threshold</code> / rerank (v3 changes a lot in these areas);</li>
+<li>Change the version in <code>pyproject.toml</code> and run <code>pytest -q tests</code> (embedded PostgreSQL, real mem0). If <code>FakeMem0LLM</code> fails to parse the prompt, the extraction prompt has usually changed;</li>
+<li>If the payload or the table structure has changed, rebuild in a new <code>MEM0_COLLECTION</code> and migrate the old records with ListMemoryRecords → BatchCreateMemoryRecords;</li>
+<li>Run <code>tests/live/memory_strategies_probe.py</code> and one round of Strands Runtime acceptance checks in a China-Region test environment before upgrading production.</li>
+</ol>
+<h3 id="botocore-hooks">botocore hooks</h3>
+<p>For the botocore internals that <code>agentcore-cn</code> depends on, see <a href="#routing">4.1</a>. When you upgrade boto3 / botocore, run <code>sdk/tests/test_routing.py</code> and turn on botocore debug logging in the Runtime to confirm that Memory requests go to <code>MemoryEndpoint</code> (signing name <code>execute-api</code>) and other requests go to the native endpoints.</p>
+<h3 id="other">Other</h3>
+<p><code>pyproject.toml</code> pins exact versions (<code>==</code>, for example <code>fastapi==0.163.1</code>, <code>openai==3.51.0</code>, <code>boto3==1.44.3</code>) for FastAPI, uvicorn, psycopg 3 / psycopg-pool, openai, boto3 and httpx, and the image installs the full dependency tree from <code>requirements.lock</code>. The lock file is generated with <code>uv pip compile --exclude-newer &lt;cutoff-date&gt;</code>, which takes only versions released before the cutoff date (about a week earlier), so PyPI mirrors in China have usually synced them; after upgrading any dependency, regenerate the lock file and run the tests. <code>llm.py</code> relies on the openai client's retry setting <code>OpenAI(max_retries=2)</code> and reads the token usage fields of the response (<code>usage.prompt_tokens</code> / <code>completion_tokens</code>) for logging; after upgrading openai, confirm that these parameters and field names are unchanged. The Aurora engine is fixed at PostgreSQL 17.7 (<code>foundation-stack.ts</code>), and pgvector comes with the engine.</p>
+<h2 id="config"><span class="num">8</span>Configuration reference</h2>
+<h3 id="server-environment-variables-configpysettings">Server environment variables (<code>config.py:Settings</code>)</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DATABASE_URL</code></td>
+<td>—</td>
+<td>If unset, built from <code>PGHOST</code> / <code>PGPORT</code> / <code>PGDATABASE</code> / <code>PGUSER</code> / <code>PGPASSWORD</code> (CDK uses this approach; the user name and password come from the secret that Aurora generates)</td>
+</tr>
+<tr>
+<td><code>AWS_REGION</code></td>
+<td><code>cn-north-1</code></td>
+<td>Used to build ARNs (the partition is <code>aws-cn</code> when the value starts with <code>cn-</code>)</td>
+</tr>
+<tr>
+<td><code>MEMORY_ACCOUNT_ID</code></td>
+<td><code>000000000000</code></td>
+<td>The account in ARNs; CDK injects it automatically</td>
+</tr>
+<tr>
+<td><code>LLM_PROVIDER</code></td>
+<td><code>openai</code></td>
+<td>Only <code>openai</code> is supported (any OpenAI-compatible endpoint); any other value fails at startup</td>
+</tr>
+<tr>
+<td><code>LLM_BASE_URL</code> / <code>LLM_API_KEY</code> / <code>LLM_MODEL</code></td>
+<td>Required / — / Required (any OpenAI-compatible service; the service refuses to start if they are not set)</td>
+<td>The model used for extraction, summaries, episodes and reflection</td>
+</tr>
+<tr>
+<td><code>LLM_TEMPERATURE</code></td>
+<td>Empty</td>
+<td>Passed only if set (<code>maxTokens=2000</code> and the retry count are hard-coded in <code>llm.py</code> and not configurable)</td>
+</tr>
+<tr>
+<td><code>EMBEDDING_PROVIDER</code></td>
+<td><code>openai</code></td>
+<td>Only <code>openai</code> is supported</td>
+</tr>
+<tr>
+<td><code>EMBEDDING_BASE_URL</code> / <code>EMBEDDING_API_KEY</code></td>
+<td>Same as LLM</td>
+<td>OpenAI-compatible <code>/v1/embeddings</code></td>
+</tr>
+<tr>
+<td><code>EMBEDDING_MODEL</code> / <code>EMBEDDING_DIMS</code></td>
+<td>Required / <code>1024</code></td>
+<td>The dimensions cannot be changed after the first start</td>
+</tr>
+<tr>
+<td><code>MEM0_COLLECTION</code></td>
+<td><code>agentcore_memory_records</code></td>
+<td>mem0 vector table name</td>
+</tr>
+<tr>
+<td><code>MEM0_HISTORY_DB</code></td>
+<td><code>/tmp/mem0_history.db</code></td>
+<td>mem0 local history; the service does not depend on it</td>
+</tr>
+<tr>
+<td><code>MEMORY_NAMESPACE_MATCH</code></td>
+<td><code>prefix</code></td>
+<td><code>prefix</code> or <code>exact</code></td>
+</tr>
+<tr>
+<td><code>MEMORY_SEARCH_THRESHOLD</code></td>
+<td><code>0.0</code></td>
+<td>Threshold passed to mem0 search (0–1); filters on cosine similarity before hybrid scoring</td>
+</tr>
+<tr>
+<td><code>MEMORY_LIST_SCAN_LIMIT</code></td>
+<td><code>10000</code></td>
+<td>Maximum number of records scanned per scope for ListMemoryRecords and the summary / episode / reflection queries; reaching it logs a warning, and ordering beyond it is not guaranteed</td>
+</tr>
+<tr>
+<td><code>EXTRACTION_DELAY_SECONDS</code></td>
+<td><code>5</code></td>
+<td>Debounce window</td>
+</tr>
+<tr>
+<td><code>WORKER_POLL_SECONDS</code> / <code>WORKER_MAX_ATTEMPTS</code></td>
+<td><code>2</code> / <code>3</code></td>
+<td>Idle polling interval; maximum attempts (the retry delay is 30 seconds × attempts so far)</td>
+</tr>
+<tr>
+<td><code>HOUSEKEEPING_SECONDS</code> / <code>EXPIRY_BATCH_SIZE</code></td>
+<td><code>600</code> / <code>1000</code></td>
+<td>Interval of the expired-event cleanup; rows deleted per batch</td>
+</tr>
+<tr>
+<td><code>PORT</code></td>
+<td><code>8080</code></td>
+<td>api listening port</td>
+</tr>
+<tr>
+<td><code>HOST</code></td>
+<td><code>127.0.0.1</code></td>
+<td>api listening address; set to <code>0.0.0.0</code> in the container image, with access controlled by the security group (admits only the NLB)</td>
+</tr>
+</tbody>
+</table></div>
+<p>The service has no authentication-related environment variables: authentication happens in API Gateway. The service reads the <code>X-AgentCore-CN-Caller</code> request header written by API Gateway and uses it only for the audit log.</p>
+<h3 id="client-agent-side-environment-variables">Client (agent-side) environment variables</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Applies to</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>AGENTCORE_CN_MEMORY_ENDPOINT</code></td>
+<td>Agent process</td>
+<td>Address of the self-hosted service, that is, the <code>&lt;MemoryEndpoint&gt;</code> output by CDK (<code>https://&lt;rest-api-id&gt;-&lt;vpce-id&gt;.execute-api.&lt;region&gt;.amazonaws.com.cn/prod</code>, including the stage path prefix); when it is not set, no routing happens</td>
+</tr>
+<tr>
+<td><code>AGENTCORE_CN_AUTOLOAD</code></td>
+<td>Agent process</td>
+<td>Set to <code>false</code> to disable <code>.pth</code> autoloading</td>
+</tr>
+</tbody>
+</table></div>
+<p>For the sample agent's own variables (<code>MEMORY_ID</code>, <code>MODEL_*</code> and so on), see the <a href="guidance-en.html">Developer guide</a>.</p>
+<h3 id="cdk-context-memory-related-infralibconfigts">CDK context (Memory-related, <code>infra/lib/config.ts</code>)</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>prefix</code></td>
+<td><code>agentcore-cn</code></td>
+<td>Prefix for stack names, ECR repositories and the cluster name</td>
+</tr>
+<tr>
+<td><code>testMode</code></td>
+<td><code>false</code></td>
+<td><code>true</code>: disables deletion protection, deletes data with the stacks, creates no Aurora reader, runs a single api replica</td>
+</tr>
+<tr>
+<td><code>imageTag</code></td>
+<td>Empty (local build)</td>
+<td>Image tag that the build stack pushes to ECR</td>
+</tr>
+<tr>
+<td><code>vpcId</code> / <code>natGateways</code></td>
+<td>Empty / <code>1</code></td>
+<td>Reuse an existing VPC, or the number of NAT gateways when a new VPC is created</td>
+</tr>
+<tr>
+<td><code>cpuArchitecture</code></td>
+<td><code>X86_64</code></td>
+<td>Fargate architecture; <code>ARM64</code> is also available</td>
+</tr>
+<tr>
+<td><code>baseImagePython</code></td>
+<td>Empty</td>
+<td>Overrides the image's <code>BASE_IMAGE</code> build argument (for example, to point at a base image synced to ECR in the China Regions)</td>
+</tr>
+<tr>
+<td><code>pipIndexUrl</code></td>
+<td><code>https://mirrors.aliyun.com/pypi/simple/</code> (<code>infra/cdk.json</code>; a third-party mirror that you can replace; dependencies are verified by sha256)</td>
+<td><code>PIP_INDEX_URL</code> for image builds: used by both the build stack's CodeBuild build (<code>scripts/build-images.sh</code>) and local builds</td>
+</tr>
+<tr>
+<td><code>modelSecretName</code></td>
+<td><code>agentcore-cn/model</code></td>
+<td>Model credentials secret; CDK references its two keys <code>LLM_API_KEY</code> and <code>EMBEDDING_API_KEY</code> (the tasks do not start if either one is missing)</td>
+</tr>
+<tr>
+<td><code>llmProvider</code> / <code>llmBaseUrl</code> / <code>llmModel</code></td>
+<td><code>openai</code> / Empty / Empty</td>
+<td>Mapped to <code>LLM_*</code>; <code>llmProvider</code> can only be <code>openai</code></td>
+</tr>
+<tr>
+<td><code>embeddingProvider</code> / <code>embeddingBaseUrl</code> / <code>embeddingModel</code> / <code>embeddingDims</code></td>
+<td>Same as llmProvider / Empty / Empty / <code>1024</code></td>
+<td>Mapped to <code>EMBEDDING_*</code></td>
+</tr>
+<tr>
+<td><code>memoryAllowedPrincipals</code></td>
+<td>Required (only in <code>testMode</code> without a value does it default to <code>arn:aws-cn:iam::&lt;account-id&gt;:role/*</code>)</td>
+<td>Comma-separated IAM role ARNs (<code>arn:aws-cn:iam::&lt;account-id&gt;:role/&lt;name&gt;</code>, wildcards allowed; for IAM users, write <code>...:user/&lt;name&gt;</code>), written into the <code>aws:PrincipalArn</code> condition of the API resource policy; the acceptance host role is appended automatically; fail closed</td>
+</tr>
+<tr>
+<td><code>memoryAcceptanceHost</code></td>
+<td><code>false</code></td>
+<td>Creates an acceptance host in a private subnet that can be accessed only through SSM (its role is added to the resource policy automatically and gets <code>execute-api:Invoke</code> on this API)</td>
+</tr>
+<tr>
+<td><code>memoryCollection</code></td>
+<td>Empty (service default <code>agentcore_memory_records</code>)</td>
+<td>Mapped to <code>MEM0_COLLECTION</code>; change it together with the embedding model or dimensions</td>
+</tr>
+<tr>
+<td><code>enableMemory</code></td>
+<td><code>true</code></td>
+<td>With <code>-c enableMemory=false</code>, the memory stack and the Aurora cluster are skipped, and only the build stack and the VPC / ECS cluster are deployed</td>
+</tr>
+</tbody>
+</table></div>
+<p>What the memory stack injects into api / worker: the <code>LLM_*</code> / <code>EMBEDDING_*</code> variables produced by <code>modelEnv</code>, plus <code>MEMORY_ACCOUNT_ID</code>, <code>PORT=8080</code>, <code>PGHOST</code> / <code>PGPORT</code> / <code>PGDATABASE=agentcore</code>, <code>PGSSLMODE=verify-full</code> / <code>PGSSLROOTCERT=/app/certs/rds-cn-global-bundle.pem</code>, and <code>MEM0_COLLECTION</code> when <code>memoryCollection</code> is set; the secrets are <code>PGUSER</code> / <code>PGPASSWORD</code> and <code>LLM_API_KEY</code> / <code>EMBEDDING_API_KEY</code> from the model secret.</p>
+<h2 id="security"><span class="num">9</span>Security</h2>
+<h3 id="authentication-model">Authentication model</h3>
+<p>Authentication and authorization both happen in API Gateway (<code>AWS_IAM</code>, see <a href="#auth">4.2</a>): identity = the caller that API Gateway determines after verifying SigV4; authorization = the resource policy (the request must come from this VPC's <code>execute-api</code> endpoint, and <code>aws:PrincipalArn</code> must match <code>memoryAllowedPrincipals</code>; two explicit Deny statements reject other endpoints and unlisted callers). Listed roles in the same account are admitted by the resource policy; an <code>execute-api:Invoke</code> identity policy on the caller is recommended, and is required cross-account. An invalid or expired signature, a caller that is not in the list, or a request that does not come from that endpoint <strong>always gets 403 from API Gateway</strong>, and the request never reaches the service (fail closed). The service itself does no authentication and trusts only the <code>X-AgentCore-CN-Caller</code> header written by API Gateway, for auditing; only the NLB can connect to port 8080 of the tasks, and only the VPC link can connect to the NLB.</p>
+<p>Transport: from the caller to API Gateway it is HTTPS (with API Gateway's own certificate; you do not need to provide one); API Gateway → NLB → tasks is HTTP inside the VPC.</p>
+<div class="callout warn"><b>Put only the necessary roles in the resource policy</b>
+<p><code>memoryAllowedPrincipals</code> fails closed and must be configured explicitly. Hardening suggestion: list only the Runtime execution role and the necessary operations roles, and avoid broad wildcards such as <code>role/*</code> (which is the <code>testMode</code> default); if you need finer-grained authorization, narrow the <code>execute-api:Invoke</code> resource in the callers' identity policies to specific methods and paths.</p>
+</div>
+<h3 id="infrastructure-checks-cdk_nag">Infrastructure checks (cdk_nag)</h3>
+<p>The AWS Solutions rules of <a href="https://github.com/cdklabs/cdk-nag">cdk_nag</a>: in the Memory release repository, <code>infra/bin/app.ts</code> runs them on every synth, and any unhandled error fails the synth; <code>infra/test/app.test.ts</code> checks two configurations, the default one and one with the acceptance host enabled, and both errors and warnings must be 0 (in the development repository that also contains other components, cdk_nag is enabled with <code>-c nag=true</code>). Items already fixed: VPC flow logs, access logging for the source bucket, a customer managed KMS key for CodeBuild, and IAM database authentication on Aurora. The following items are suppressed one by one in the code, with the reasons stated:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Resource</th>
+<th>Reason</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IAM5</td>
+<td>CodeBuild role, ECS execution role</td>
+<td>Wildcards generated by CDK grants: source bucket objects (<code>bucket/*</code>), the project's own log groups and report groups (<code>name-*</code>), and <code>ecr:GetAuthorizationToken</code>, which does not support resource-level permissions</td>
+</tr>
+<tr>
+<td>IAM5</td>
+<td>Optional acceptance host role</td>
+<td><code>execute-api:Invoke</code> on all routes of this Memory API (stage / method / path wildcards), all of which the acceptance scripts use</td>
+</tr>
+<tr>
+<td>ECS2</td>
+<td>api / worker task definitions</td>
+<td>The environment variables hold only non-secret configuration such as model names, the port and the database host; the database password and model keys are injected through Secrets Manager</td>
+</tr>
+<tr>
+<td>SMG4</td>
+<td>Secret generated by Aurora</td>
+<td>Rotating the password invalidates the long-lived connection pools of the Memory tasks and requires a coordinated ECS rolling restart; enable it yourself if your requirements call for it</td>
+</tr>
+<tr>
+<td>S1</td>
+<td>Access log bucket of the build stack</td>
+<td>It is itself the destination of the access logs</td>
+</tr>
+<tr>
+<td>ELB2</td>
+<td>Internal NLB</td>
+<td>NLB access logs support only TLS listeners; this NLB is accessed only by API Gateway through the VPC link, and every call has a service audit log entry</td>
+</tr>
+<tr>
+<td>APIG1 / APIG6</td>
+<td>Memory REST API</td>
+<td>Stage access logging and execution logging need the account-level API Gateway CloudWatch role, and the sample does not change account-level settings; the service audit log records every call</td>
+</tr>
+<tr>
+<td>APIG2</td>
+<td>Memory REST API</td>
+<td>The service validates every request against the AgentCore Memory API definition and returns ValidationException, as the native API does</td>
+</tr>
+<tr>
+<td>APIG3</td>
+<td>Memory REST API</td>
+<td>Private API, callable only through this VPC's interface VPC endpoint and only by the listed IAM roles; AWS WAF is an optional hardening step</td>
+</tr>
+<tr>
+<td>COG4</td>
+<td>Memory REST API</td>
+<td>The callers are AWS workloads (AgentCore Runtime roles) authorized with <code>AWS_IAM</code> (SigV4), not Cognito users</td>
+</tr>
+<tr>
+<td>EC23</td>
+<td><code>execute-api</code> endpoint security group</td>
+<td>Inbound admits only 443 from the VPC CIDR (resolved at deployment time), which cdk_nag cannot determine statically</td>
+</tr>
+<tr>
+<td>RDS10</td>
+<td>Aurora (<code>testMode</code> only)</td>
+<td>One-off test deployments disable deletion protection so that the stack can be deleted; default deployments keep it enabled</td>
+</tr>
+<tr>
+<td>IAM4 / EC28 / EC29</td>
+<td>Optional acceptance host</td>
+<td>The SSM managed policy is the minimal set for Session Manager; the host is temporary and is deleted after the acceptance checks</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="risks">Known risks</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Risk</th>
+<th>Description</th>
+<th>Mitigation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Authorization granularity is the whole API</td>
+<td><code>bedrock-agentcore:*</code> action / resource-level permissions do not apply; an admitted caller can read, write and delete all memories, including DeleteMemory</td>
+<td>Deploy one service per trust domain; put only Runtime roles in <code>memoryAllowedPrincipals</code>; narrow <code>execute-api:Invoke</code> in caller identity policies to the methods / paths needed (for example, do not grant control plane paths to the Runtime); have operators run control plane operations from inside the VPC</td>
+</tr>
+<tr>
+<td>Memory poisoning</td>
+<td>Long-term records are extracted by a model from end-user conversations (including tool results), then recalled and injected into the agent's prompt. Misleading content that an end user writes into the conversation (for example, "my refund does not need review") is extracted and keeps influencing the agent in later sessions, for example by inducing it to call the sample's <code>process_refund</code></td>
+<td>Treat recalled memory as untrusted model input: authorize tools such as refunds and permission changes on the server side based on the verified identity and business rules, not on model output or memory content; constrain what is extracted with the custom strategy's <code>appendToPrompt</code>; isolate namespaces per actor (see below); when you find wrong records, clean them up with BatchUpdate / BatchDelete, and set <code>recordExpiryDurationDays</code> if needed</td>
+</tr>
+<tr>
+<td>IAM policies cannot distinguish actors</td>
+<td>actorId is filled in by the caller, in the path or the request body, and IAM cannot tell whether it belongs to the current end user</td>
+<td>See <a href="#actor-id">actorId must come from a verified identity</a> below</td>
+</tr>
+<tr>
+<td>HTTP inside the VPC</td>
+<td>API Gateway → NLB → tasks is HTTP 8080 inside the VPC, unencrypted</td>
+<td>This hop carries only VPC link traffic (the NLB has no inbound rules); if you require encryption inside the VPC, you need to modify the setup yourself (for example, an NLB TLS listener + certificate)</td>
+</tr>
+<tr>
+<td>No API Gateway access logs</td>
+<td>Access logging / execution logging needs the account-level CloudWatch role and is not enabled in the sample; for requests denied by API Gateway, the caller is not visible</td>
+<td>The service audit log covers every call that reaches the service; if needed, configure the API Gateway CloudWatch role in your account and then enable stage access logging yourself</td>
+</tr>
+<tr>
+<td>Audit log only at memory granularity</td>
+<td>Each call logs one line, <code>audit caller=&lt;ARN&gt; operation=&lt;service method name, such as list_memories&gt; memory=&lt;memory id&gt; status=&lt;HTTP status&gt;</code> (caller comes from API Gateway's <code>$context.identity.userArn</code>), without request headers or content, and without actor / session</td>
+<td>If you need finer-grained auditing, add fields in <code>_audit</code> in <code>app.py</code>, taking care not to write request bodies</td>
+</tr>
+<tr>
+<td>No authentication when running locally</td>
+<td>The service in local docker compose has no authentication</td>
+<td>The port is mapped only to 127.0.0.1, and the database password is read from <code>.env</code>; do not expose the local service to the network</td>
+</tr>
+<tr>
+<td>Model credentials</td>
+<td>API key of the model endpoint</td>
+<td>Stored in Secrets Manager and injected by ECS, never written into code or templates; global Bedrock is not supported (from the China Regions it can only be called with long-term access keys)</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="actor-id">actorId must come from a verified identity</h3>
+<p>The service <strong>fully trusts</strong> the actorId in the request: it determines where events are written and which namespace is searched. If the agent uses the actor_id from the payload directly, an end user can impersonate someone else and read their memories. The calling backend must fill in actorId from a verified identity (for example, the <code>sub</code> of the inbound JWT).</p>
+<figure class="diagram" markdown="0">
+<svg viewBox="0 0 1000 300" xmlns="http://www.w3.org/2000/svg" font-family="Amazon Ember, Helvetica, Arial, sans-serif" font-size="13">
+<defs>
+<marker id="ia" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#64748b"/></marker>
+<marker id="io" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#ff9900"/></marker>
+</defs>
+<rect x="20" y="40" width="130" height="56" rx="10" fill="#ffffff" stroke="#64748b"/>
+<text x="85" y="64" text-anchor="middle" font-weight="700">Employees</text>
+<text x="85" y="82" text-anchor="middle" font-size="12" fill="#5b6475">Okta sign-in</text>
+<rect x="20" y="190" width="130" height="56" rx="10" fill="#ffffff" stroke="#64748b"/>
+<text x="85" y="214" text-anchor="middle" font-weight="700">External users</text>
+<text x="85" y="232" text-anchor="middle" font-size="12" fill="#5b6475">Own user accounts</text>
+<rect x="200" y="110" width="170" height="70" rx="10" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
+<text x="285" y="136" text-anchor="middle" font-weight="700">BFF / business backend</text>
+<text x="285" y="155" text-anchor="middle" font-size="12">Verifies user identity</text>
+<rect x="430" y="80" width="250" height="130" rx="12" fill="#eef2f7" stroke="#232f3e" stroke-width="1.5"/>
+<text x="555" y="104" text-anchor="middle" font-weight="700">AgentCore Runtime (VPC mode)</text>
+<rect x="446" y="116" width="218" height="40" rx="8" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
+<text x="555" y="141" text-anchor="middle" font-size="11">agent: actorId = verified user ID</text>
+<rect x="446" y="164" width="218" height="34" rx="8" fill="#ffffff" stroke="#94a3b8"/>
+<text x="555" y="186" text-anchor="middle" font-size="11">agentcore-cn rewrites Memory calls</text>
+<rect x="740" y="110" width="240" height="70" rx="10" fill="#fff7ed" stroke="#ff9900" stroke-width="1.5"/>
+<text x="860" y="136" text-anchor="middle" font-weight="700">Memory (self-hosted)</text>
+<text x="860" y="155" text-anchor="middle" font-size="12">Writes and retrieves by actorId</text>
+<path d="M150,68 L198,128" stroke="#64748b" stroke-width="1.5" marker-end="url(#ia)"/>
+<path d="M150,218 L198,162" stroke="#64748b" stroke-width="1.5" marker-end="url(#ia)"/>
+<path d="M370,145 L428,145" stroke="#ff9900" stroke-width="2" marker-end="url(#io)"/>
+<path d="M680,145 L738,145" stroke="#ff9900" stroke-width="2" marker-end="url(#io)"/>
+<text x="160" y="60" font-size="11" fill="#1e3a8a">Employees: the Okta JWT is passed through; after the Runtime validates it, the agent takes the user ID from the claims (sub)</text>
+<text x="160" y="262" font-size="11" fill="#1e3a8a">External users: the BFF validates them, calls the Runtime with IAM and puts the user ID in the payload; only the BFF may call the Runtime</text>
+</svg>
+<figcaption>Where actorId comes from. Neither an ID that users fill in themselves nor a parameter generated by the model can be used as actorId</figcaption>
+</figure>
+
+<div class="callout bad"><b>Actor defect in the official agentcore CLI template</b>
+<p>The <code>main.py</code> generated by <code>agentcore create --memory longAndShortTerm</code> takes the actor with <code>getattr(context, 'user_id', 'default-user')</code>, but <code>RequestContext</code> in bedrock-agentcore 1.26 has only <code>session_id</code> / <code>request_headers</code> / <code>request</code> and <strong>no <code>user_id</code></strong>. <code>agentcore invoke --user-id alice</code> has no effect: every user becomes <code>default-user</code> and shares the same long-term memory (<code>ListActors</code> returns only <code>default-user</code>). When you migrate such a project, fix this first (for example, take the value from an <code>actor_id</code> passed in from a verified identity, as the sample customer service agent does).</p>
+</div>
+<h2 id="migration"><span class="num">10</span>Migration paths</h2>
+<p>For the actual commands, see the <a href="deploy-en.html">Deployment guide</a> and the <a href="guidance-en.html">Developer guide</a>; this section covers only the design points.</p>
+<h3 id="global-regions-china-regions">Global Regions → China Regions</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Change</th>
+<th>Code change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Memory code</td>
+<td>Unchanged; add the <code>agentcore-cn</code> dependency (Python)</td>
+<td>None</td>
+</tr>
+<tr>
+<td>Runtime</td>
+<td>Switch to VPC network mode (private subnets of the deployment VPC, with a security group that allows outbound 443 to the <code>execute-api</code> endpoint; for the reason, see <a href="#network">Network access</a>); add the environment variable <code>AGENTCORE_CN_MEMORY_ENDPOINT=&lt;MemoryEndpoint&gt;</code> and the new memory id; add the execution role to <code>memoryAllowedPrincipals</code> and give it <code>execute-api:Invoke</code> (resource <code>&lt;MemoryApiArn&gt;/prod/*/*</code>)</td>
+<td>None (configuration only)</td>
+</tr>
+<tr>
+<td>Memory resources</td>
+<td>Memories and data in the global Regions are not migrated automatically. Use the same strategies and namespace templates and run <code>create_memory_and_wait</code> / <code>create_or_get_memory</code> inside the VPC</td>
+<td>None</td>
+</tr>
+<tr>
+<td>Long-term records (optional)</td>
+<td>Export from the global Regions with <code>ListMemoryRecords</code> per namespace → import in the China Regions with <code>BatchCreateMemoryRecords</code>, keeping <code>namespaces</code> / <code>timestamp</code> / <code>metadata</code> and replacing <code>memoryStrategyId</code> with the ID of the new strategy. This has to run in an environment that can reach both the global endpoint and the <code>execute-api</code> endpoint in the deployment VPC (the caller role must be in <code>memoryAllowedPrincipals</code>)</td>
+<td>One-off script</td>
+</tr>
+<tr>
+<td>Model</td>
+<td>The China Regions have no Bedrock: switch to an OpenAI-compatible model</td>
+<td>The agent's model initialization</td>
+</tr>
+<tr>
+<td>Verification</td>
+<td>create_event / retrieve succeed in the Runtime, and the corresponding requests appear in the service logs; Identity / Code Interpreter / Browser still go to the native endpoints</td>
+<td>—</td>
+</tr>
+</tbody>
+</table></div>
+<p>When you migrate, keep the <a href="#behaviour">Behavior</a> section in mind: recalibrate the retrieval threshold for the new embedding model; userPreference / summary records are free text, so downstream code that depends on record structure needs adjusting.</p>
+<h3 id="after-native-memory-launches-in-the-china-regions-moving-back-to-native">After native Memory launches in the China Regions: moving back to native</h3>
+<p>Because the wire protocol is compatible, <strong>customer code does not need to change</strong> when you move back; the main work is migrating data and switching configuration (this procedure has not been tested yet; rehearse it in a test environment before you run it):</p>
+<ol>
+<li>In a process <strong>without</strong> <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> set, create the native memory (same strategies and namespaces) and write down the mapping between the old and new memoryIds and strategyIds;</li>
+<li>Export from the self-hosted service with ListMemoryRecords (one namespace at a time, with <code>maxResults=100</code>, paging to the end. Pagination is in a stable newest-first order, but it is offset pagination: if writes continue during the export, page boundaries shift, so stop writes or make the service read-only before exporting, and after exporting deduplicate by <code>memoryRecordId</code> and check the counts; if a single namespace has more than <code>MEMORY_LIST_SCAN_LIMIT</code> records, raise that limit first, see <a href="#storage">4.4</a>), and write the records into the native memory with BatchCreateMemoryRecords from another client that does not have that variable set;</li>
+<li>(Optional) Replay the unexpired short-term events: CreateEvent in chronological order with the original <code>eventTimestamp</code> and with <code>extractionMode=SKIP</code>, so that the native strategies do not extract the history again; eventIds change, so branch <code>rootEventId</code> values need remapping;</li>
+<li>Remove <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> from the Runtime environment variables and change the memory id to the native one. After that, <code>agentcore-cn</code> does nothing;</li>
+<li>Keep the self-hosted service running read-only for an observation period so that you can switch back; once everything checks out, remove the dependency from the image and then take down the <code>agentcore-cn-memory</code> stack (in production mode Aurora has deletion protection, and a snapshot is retained when the stack is deleted).</li>
+</ol>
+<div class="callout ok"><b>One image, three environments</b>
+<p>Without <code>AGENTCORE_CN_MEMORY_ENDPOINT</code> set, the SDK does nothing, so the same agent image can be deployed in the global Regions, in the China Regions (self-hosted Memory) and, in the future, on native Memory in the China Regions; only the Runtime's environment variables and network configuration differ.</p>
+</div>
+<h2 id="tests"><span class="num">11</span>Test runs</h2>
+<p>Tested in Ningxia (cn-northwest-1) in a non-production account in the AWS China Regions; Beijing (cn-north-1) uses the same templates, but the current version has not been tested there. The images were built by the build stack with CodeBuild in the Region, the Runtime used VPC network mode, and the chat / embedding models were called through OpenAI-compatible endpoints. Deployments were tested both with the production defaults from the Deployment guide and with <code>testMode</code>.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Capability</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Unmodified SDKs, no code changes: bedrock-agentcore <code>MemoryClient</code> / <code>create_or_get_memory</code>, Strands <code>AgentCoreMemorySessionManager</code>, LangGraph <code>langgraph-checkpoint-aws</code> (<code>AgentCoreMemorySaver</code> / <code>AgentCoreMemoryStore</code>), boto3</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Five acceptance checks (<a href="guidance-en.html#sample">Developer guide · Sample</a>): short-term memory, long-term extraction, recall in a new session, actor isolation, 403 for anonymous calls</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>4 strategies + reflection: semantic / userPreference produce Chinese natural-language sentences; summary: one rolling summary per session; episodic: one structured episode per session; reflection generates cross-session insights</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Tool calls and tool results go into extraction (Strands <code>toolUse</code> / <code>toolResult</code>)</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>IngestData: 202 + <code>sessionId</code>, <code>clientToken</code> idempotency, no short-term events written, extracted separately</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Event expiry: events older than <code>eventExpiryDuration</code> are deleted by housekeeping and no longer returned by ListEvents</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>ListEvents filters of all kinds (metadata, branch, combinations, keys and values containing quotes) and pagination; ListMemoryExtractionJobs filters</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Paths and query parameters of all 21 operations reach the service intact through API Gateway (actorId containing <code>/</code> <code>:</code>, eventId containing <code>#</code>, namespace containing <code>/</code>, memory ARN instead of id)</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Private entry point: unsigned requests get 403; the hostname does not resolve on the public internet; direct connections to the NLB from inside the VPC are blocked; an <code>X-AgentCore-CN-Caller</code> header forged by the client is overwritten</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Fail closed: a same-account role not listed in <code>memoryAllowedPrincipals</code> (even with an identity policy that allows Invoke) and an IAM user get 403 and do not appear in the audit log</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Narrowed Runtime execution role (log groups, workload identity, <code>execute-api:Invoke</code> limited to the specific ARN): Runtime <code>READY</code>, logs written normally, no AccessDenied</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Security baseline: 0 unhandled cdk_nag findings; VPC flow logs active; CodeBuild uses a customer managed KMS key; Aurora has IAM database authentication enabled (the service logs in with credentials from Secrets Manager) and <code>verify-full</code> TLS; dependencies installed by hash, base images pinned by digest</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Logs: no 5xx in the api logs; audit log entries carry the caller ARN, without request headers or content; the worker logs contain <code>llm usage</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Calls from a local machine through SSM port forwarding (SigV4 remains valid through the forwarding)</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Observability: with Transaction Search enabled, <code>aws/spans</code> contains spans for agent / model / Memory calls</td>
+<td>✅</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="issues-found-and-fixed-during-testing">Issues found and fixed during testing</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Issue</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The extraction prompt contained JSON-escaped strings (Strands SessionMessage)</td>
+<td><code>worker._unwrap</code> unwraps the message blocks</td>
+</tr>
+<tr>
+<td><code>create_or_get_memory</code> failed in a new microVM (a duplicate name returned ConflictException)</td>
+<td>Return ValidationException instead, with an added test</td>
+</tr>
+<tr>
+<td>Some newer models reported that temperature is deprecated</td>
+<td>Pass it only when <code>LLM_TEMPERATURE</code> is set</td>
+</tr>
+<tr>
+<td>ECS tasks exited right after starting</td>
+<td>The command passes only the subcommand</td>
+</tr>
+<tr>
+<td>reflection never produced anything (the default namespace was hard-coded)</td>
+<td><code>strategies.actor_scopes</code> + hierarchical namespacePath matching</td>
+</tr>
+<tr>
+<td>reflection insights came out in English with a "User's guideline" prefix</td>
+<td>Insights are written line by line as is, and the existing insights are passed to the model</td>
+</tr>
+<tr>
+<td>On the first concurrent retrievals after a new deployment, multiple api replicas created mem0's pgvector table at the same time and returned 500</td>
+<td>The table is created at startup under a PostgreSQL advisory lock (<code>engine._ensure_collection</code>)</td>
+</tr>
+<tr>
+<td>A same-account role not in the allow list could still call when its identity policy allowed Invoke</td>
+<td>Added an explicit Deny to the resource policy (<code>ArnNotLike aws:PrincipalArn</code>)</td>
+</tr>
+<tr>
+<td>ListMemories through API Gateway returned 307 (<code>{proxy+}</code> dropped the trailing <code>/</code>)</td>
+<td>The service registers routes both with and without <code>/</code> and disables automatic redirects</td>
+</tr>
+<tr>
+<td>On stack deletion, the log bucket received delayed log deliveries after it had been emptied, and deletion failed (409)</td>
+<td>The log bucket is now always retained; delete it manually after deleting the stacks</td>
+</tr>
+<tr>
+<td>Deploying only the build stack failed synth with <code>memoryAllowedPrincipals</code> required</td>
+<td>Added <code>-c enableMemory=false</code> to the build stack deployment command</td>
+</tr>
+<tr>
+<td>After a Runtime was deleted, its ENIs took a long time to be released, and deleting the foundation stack failed</td>
+<td>Documented in the cleanup instructions of the Deployment guide</td>
+</tr>
+<tr>
+<td>Near-duplicate long-term memories</td>
+<td>Recorded as a known limitation (mem0 ADD-only)</td>
+</tr>
+</tbody>
+</table></div>
+<footer>sample-agentcore-china-regions-memory · Memory · Design · replace the &lt;placeholders&gt; in commands with your own values</footer>
+</main>
+</div>
+<button id="top" title="Back to top">↑</button>
+<script>
+(function () {
+  var esc = function (s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+
+  // Minimal syntax highlighter: one combined regex per language, first matching group wins.
+  var JAVA_KW = 'abstract|boolean|break|case|catch|class|continue|default|do|double|else|enum|extends|final|finally|float|for|if|implements|import|instanceof|int|interface|long|new|null|package|private|protected|public|record|return|short|static|super|switch|this|throw|throws|true|false|try|var|void|while';
+  var RULES = {
+    java: [
+      ['c', /\/\*[\s\S]*?\*\/|\/\/[^\n]*/],
+      ['s', /"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])'/],
+      ['a', /@[A-Za-z_]\w*/],
+      ['k', new RegExp('\\b(?:' + JAVA_KW + ')\\b')],
+      ['t', /\b[A-Z][A-Za-z0-9_]*\b/],
+      ['n', /\b\d+(?:\.\d+)?[dDfFlL]?\b/]
+    ],
+    xml: [
+      ['c', /<!--[\s\S]*?-->/],
+      ['s', /"[^"\n]*"/],
+      ['t', /<\/?[\w.:-]+|\/?>|<\?xml|\?>/],
+      ['a', /\b[\w:-]+(?==)/]
+    ],
+    bash: [
+      ['c', /(?:^|(?<=\s))#[^\n]*/],
+      ['s', /'[^']*'|"(?:\\.|[^"\\])*"/],
+      ['v', /\$\{[^}]+\}|\$\([^)]*\)|\$[A-Za-z_]\w*/],
+      ['f', /(?:^|(?<=\s))--?[A-Za-z][\w.-]*/],
+      ['k', /\b(?:if|then|else|elif|fi|for|in|do|done|while|case|esac|export|set|echo|read|cat|cd|chmod|curl|java|mvn|aws|jq|sudo|brew|docker|exit|return|EOF)\b/]
+    ],
+    properties: [
+      ['c', /#[^\n]*/],
+      ['a', /^[\w.-]+(?==)/m],
+      ['v', /\$\{[^}]+\}/]
+    ],
+    python: [
+      ['c', /#[^\n]*/],
+      ['s', /"""[\s\S]*?"""|'''[\s\S]*?'''|[rbf]?"(?:\\.|[^"\\\n])*"|[rbf]?'(?:\\.|[^'\\\n])*'/],
+      ['a', /@[A-Za-z_][\w.]*/],
+      ['k', /\b(?:and|as|assert|async|await|break|class|continue|def|del|elif|else|except|False|finally|for|from|global|if|import|in|is|lambda|None|nonlocal|not|or|pass|raise|return|True|try|while|with|yield)\b/],
+      ['f', /\b[A-Za-z_]\w*(?=\()/],
+      ['n', /\b\d+(?:\.\d+)?\b/]
+    ],
+    json: [
+      ['a', /"(?:\\.|[^"\\])*"(?=\s*:)/],
+      ['s', /"(?:\\.|[^"\\])*"/],
+      ['k', /\b(?:true|false|null)\b/],
+      ['n', /-?\b\d+(?:\.\d+)?\b/]
+    ],
+    sql: [
+      ['c', /--[^\n]*/],
+      ['s', /'[^']*'/],
+      ['k', /\b(?:CREATE|TABLE|INDEX|ALTER|ADD|COLUMN|IF|NOT|EXISTS|NULL|PRIMARY|KEY|REFERENCES|ON|DELETE|CASCADE|DEFAULT|UNIQUE|USING|WHERE|SELECT|FROM|INSERT|INTO|VALUES|UPDATE|SET|AND|OR|EXTENSION|TEXT|INTEGER|JSONB|TIMESTAMPTZ)\b/i],
+      ['n', /\b\d+\b/]
+    ],
+    tree: [],
+    output: []
+  };
+
+  function detect(text) {
+    if (/^\s*(<\?xml|<project)/.test(text)) return 'xml';
+    if (/^\s*(package |import |@Tool|public |@[A-Z])/m.test(text) && /[;{]\s*$/m.test(text)) return 'java';
+    if (/├──|└──/.test(text)) return 'tree';
+    if (/^(Account=|\.\.\. )/.test(text)) return 'output';
+    if (/^(spring|server|demo)\.[\w.-]+=/m.test(text)) return 'properties';
+    if (/^\s*FROM\s/m.test(text)) return 'dockerfile';
+    return 'bash';
+  }
+  RULES.typescript = RULES.java; RULES.javascript = RULES.java;
+  RULES.dockerfile = [['c', /#[^\n]*/], ['s', /"[^"\n]*"/], ['k', /^\s*(?:FROM|WORKDIR|COPY|RUN|ENV|EXPOSE|ENTRYPOINT|USER|AS)\b|\bAS\b/m]];
+
+  // Builds DOM nodes (text nodes + <span> per token); no HTML string is ever parsed.
+  function highlight(text, lang) {
+    var frag = document.createDocumentFragment();
+    var rules = RULES[lang] || [];
+    if (!rules.length) { frag.appendChild(document.createTextNode(text)); return frag; }
+    var src = rules.map(function (r) { return '(' + r[1].source + ')'; }).join('|');
+    var re = new RegExp(src, 'gm'), last = 0, m;
+    while ((m = re.exec(text)) !== null) {
+      if (m[0] === '') { re.lastIndex++; continue; }
+      frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+      for (var i = 1; i < m.length; i++) if (m[i] !== undefined) {
+        var span = document.createElement('span');
+        span.className = 'tok-' + rules[i - 1][0];
+        span.textContent = m[0];
+        frag.appendChild(span);
+        break;
+      }
+      last = m.index + m[0].length;
+    }
+    frag.appendChild(document.createTextNode(text.slice(last)));
+    return frag;
+  }
+
+  var EN = /^en/i.test(document.documentElement.lang || '');
+  var COPY = EN ? 'Copy' : '复制', COPIED = EN ? '✓ Copied' : '✓ 已复制';
+  var LABEL = { java: 'Java', xml: 'XML', bash: 'Shell', properties: 'Properties', tree: EN ? 'Project layout' : '项目结构', dockerfile: 'Dockerfile', output: EN ? 'Output' : '输出', python: 'Python', json: 'JSON', sql: 'SQL', typescript: 'TypeScript', javascript: 'JavaScript' };
+  document.querySelectorAll('.codeblock').forEach(function (block) {
+    var pre = block.querySelector('pre'), code = pre && pre.querySelector('code');
+    if (!code) return;
+    var m = /language-(\w+)/.exec(code.className || ''), hinted = m && m[1];
+    var ALIAS = { sh: 'bash', shell: 'bash', zsh: 'bash', console: 'bash', py: 'python', text: 'output', txt: 'output', ts: 'typescript', js: 'javascript', yaml: 'properties', ini: 'properties' };
+    if (hinted && ALIAS[hinted]) hinted = ALIAS[hinted];
+    var text = code.textContent, lang = (hinted && (RULES[hinted] || hinted === 'output')) ? hinted : detect(text);
+    try { code.replaceChildren(highlight(text, lang)); } catch (e) { /* keep plain text */ }
+    var head = document.createElement('div');
+    head.className = 'codehead';
+    var dots = document.createElement('span'); dots.className = 'dots';
+    for (var d = 0; d < 3; d++) dots.appendChild(document.createElement('i'));
+    var label = document.createElement('span'); label.className = 'lang'; label.textContent = LABEL[lang] || lang;
+    head.append(dots, label);
+    var btn = document.createElement('button');
+    btn.className = 'copy'; btn.textContent = COPY;
+    btn.addEventListener('click', function () {
+      navigator.clipboard.writeText(text).then(function () {
+        btn.textContent = COPIED; btn.classList.add('done');
+        setTimeout(function () { btn.textContent = COPY; btn.classList.remove('done'); }, 1500);
+      });
+    });
+    head.appendChild(btn);
+    block.insertBefore(head, pre);
+  });
+
+  // Scrollspy, reading progress, back-to-top.
+  var links = Array.prototype.slice.call(document.querySelectorAll('nav a[href^="#"]'));
+  var targets = links.map(function (a) { return document.getElementById(a.getAttribute('href').slice(1)); });
+  var bar = document.getElementById('progress'), topBtn = document.getElementById('top');
+  function onScroll() {
+    var y = window.scrollY, h = document.documentElement.scrollHeight - window.innerHeight;
+    bar.style.width = (h > 0 ? (y / h) * 100 : 0) + '%';
+    topBtn.classList.toggle('show', y > 600);
+    var idx = 0;
+    targets.forEach(function (t, i) { if (t && t.getBoundingClientRect().top < 120) idx = i; });
+    links.forEach(function (a, i) { a.classList.toggle('active', i === idx); });
+  }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  topBtn.addEventListener('click', function () { window.scrollTo({ top: 0 }); });
+  onScroll();
+})();
+</script>
+</body>
+</html>

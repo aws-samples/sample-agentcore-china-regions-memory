@@ -256,7 +256,7 @@ export class MemoryStack extends Stack {
       ]);
       new CfnOutput(this, 'AcceptanceHostId', {
         value: host.instanceId,
-        description: 'aws ssm start-session --target <id>; see docs/deploy.html',
+        description: 'aws ssm start-session --target <id>; see docs/deploy-en.html',
       });
     }
   }

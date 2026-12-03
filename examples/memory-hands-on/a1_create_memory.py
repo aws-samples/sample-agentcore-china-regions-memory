@@ -1,4 +1,4 @@
-"""A1: create (or reuse) the Memory with two long-term strategies and wait until ACTIVE."""
+"""Create (or reuse) the Memory with two long-term strategies and wait until ACTIVE."""
 
 import json
 import time

@@ -1,0 +1,5 @@
+langgraph==1.2.24
+langgraph-checkpoint-aws==1.3.0
+langchain-openai==1.8.5
+boto3==1.44.3
+# China regions: also install the routing package, e.g. pip install ../../sdk

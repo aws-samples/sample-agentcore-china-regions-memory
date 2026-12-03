@@ -51,4 +51,4 @@ for id in "${IDS[@]}"; do
     exit 1
   fi
 done
-echo "done. deploy: cd infra && npx cdk deploy ${PREFIX}-foundation ${PREFIX}-memory -c imageTag=${TAG} ... (see docs/deploy.html)"
+echo "done. deploy: cd infra && npx cdk deploy ${PREFIX}-foundation ${PREFIX}-memory -c imageTag=${TAG} ... (see docs/deploy-en.html)"

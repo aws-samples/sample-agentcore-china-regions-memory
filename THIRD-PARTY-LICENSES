@@ -4,6 +4,7 @@ Third-party software used by this sample
 This repository does not redistribute third-party packages. It declares them as dependencies
 (components/memory/pyproject.toml and requirements.lock, sdk/pyproject.toml,
 examples/memory-cs-agent/requirements.txt and requirements.lock, examples/memory-hands-on/requirements.txt,
+examples/memory-langgraph/requirements.txt,
 infra/package.json and package-lock.json); they are downloaded from their public registries when you build or
 deploy. Their licenses apply to them. The main direct dependencies are:
 
@@ -24,6 +25,11 @@ Sample agent (examples)
   bedrock-agentcore ................... Apache-2.0
   strands-agents ...................... Apache-2.0
   aws-opentelemetry-distro ............ Apache-2.0
+
+LangGraph example (examples/memory-langgraph)
+  langgraph ........................... MIT
+  langgraph-checkpoint-aws ............ MIT
+  langchain-openai .................... MIT
 
 Infrastructure (infra)
   aws-cdk-lib, aws-cdk, constructs .... Apache-2.0

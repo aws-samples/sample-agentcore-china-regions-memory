@@ -1,9 +1,11 @@
-"""B4: call the deployed Runtime with boto3 (what a backend does in production).
+"""Call the deployed Runtime with boto3 (what a backend does in production).
 
     RUNTIME_ARN=arn:<partition>:bedrock-agentcore:<region>:<account-id>:runtime/<id> DEMO_REGION=<region> \
     python b4_invoke.py --actor alice --session alice-session-0002-bbbbbbbbbbbbbbbbbbbb "我有个耳机想退款"
 
-Prints the assistant text: from a streaming (SSE) agent such as the agentcore CLI template, or from a JSON agent ({"answer": ...}).
+Prints the assistant text: from a streaming (SSE) agent such as examples/memory-cs-agent or the agentcore CLI
+template, or from a JSON agent ({"answer": ...}). The answer can contain recalled end-user data (synthetic in
+this demo): do not send this output to shared logs.
 """
 
 import argparse

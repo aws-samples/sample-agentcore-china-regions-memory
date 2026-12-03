@@ -16,7 +16,7 @@ Memory 与这些能力共用同一个 boto3 服务 `bedrock-agentcore`（数据�
 | `bedrock-agentcore-control` | CreateMemory, GetMemory, UpdateMemory, DeleteMemory, ListMemories（共 5 个） |
 
 因为挂在 botocore 层，基于 boto3 的上层封装都会自动生效。已实测：`bedrock_agentcore.memory.MemoryClient`、`MemorySessionManager`、
-Strands `AgentCoreMemorySessionManager`、直接调用 boto3。其他基于 boto3 的封装（如 `strands_tools.agent_core_memory`、LangGraph `langgraph-checkpoint-aws`）理论上同样适用，但未实测。
+Strands `AgentCoreMemorySessionManager`、LangGraph `langgraph-checkpoint-aws`（`AgentCoreMemorySaver` / `AgentCoreMemoryStore`，见 [`examples/memory-langgraph`](../examples/memory-langgraph)）、直接调用 boto3。其他基于 boto3 的封装（如 `strands_tools.agent_core_memory`）理论上同样适用，但未实测。
 
 ## 使用
 
@@ -44,13 +44,13 @@ agentcore_cn.install()
 
 自建服务部署在私有 API Gateway REST API 后面，所有方法用 `AWS_IAM` 授权。SDK 对被改写的 Memory 请求做两件事：
 
-- 把签名服务名改成 `execute-api`，botocore 随后用**调用方自己的凭证**（Runtime 里是执行角色）做 SigV4 签名，由 API Gateway 验签并评估 IAM（API 资源策略 + 调用方的身份策略）。SDK 不加任何额外请求头或凭证；
+- 把签名服务名改成 `execute-api`，botocore 随后用**调用方自己的凭证**（Runtime 里是执行角色）做 SigV4 签名，由 API Gateway 验签并评估 IAM（API 资源策略；同账号已列出的角色由资源策略放行）。SDK 不加任何额外请求头或凭证；
 - 路径里的 memory ARN 改成裸 memoryId（API Gateway 会解码 ARN 里编码过的 `/`）。
 
 调用方需要：
 
 - 角色 ARN 在部署参数 `memoryAllowedPrincipals` 里（写进 API 资源策略）；IAM 用户也可以，列表里写 `arn:aws-cn:iam::<account-id>:user/<name>`；
-- 身份策略允许 `execute-api:Invoke`，资源为 `<MemoryApiArn>/prod/*/*`（`MemoryApiArn` 是 memory 栈输出）；
+- 建议身份策略也允许 `execute-api:Invoke`，资源为 `<MemoryApiArn>/prod/*/*`（`MemoryApiArn` 是 memory 栈输出；跨账号调用时必须有）；
 - client 的区域与 API 所在区域一致（SigV4 签名范围包含区域）；
 - 在部署 VPC 内调用（私有 API 只能经该 VPC 的 `execute-api` 接口终端节点访问）。
 

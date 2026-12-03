@@ -1,6 +1,6 @@
 """Live testbed: deploy an agent image (e.g. examples/memory-cs-agent) to (China) AgentCore Runtime in VPC mode and invoke it.
 
-    python runtime_testbed.py setup --image <ecr uri> --memory-endpoint http://<alb> [--env K=V ...]
+    python runtime_testbed.py setup --image <ecr uri> --memory-endpoint <MemoryEndpoint> [--env K=V ...]
     python runtime_testbed.py invoke --prompt "..." [--session S] [--actor A] [--raw]
     python runtime_testbed.py update-env --env K=V ...
     python runtime_testbed.py teardown
@@ -121,7 +121,8 @@ def update_env(args, s: boto3.Session):
         if ctl.get_agent_runtime(agentRuntimeId=state["runtimeId"])["status"] == "READY":
             break
         time.sleep(10)
-    print({k: v for k, v in env.items() if "KEY" not in k})
+    # Names only: values can hold endpoints or credentials and must not reach the console or shared logs.
+    print("runtime environment variables:", ", ".join(sorted(env)))
 
 
 def invoke(args, s: boto3.Session):

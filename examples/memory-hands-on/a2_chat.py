@@ -1,4 +1,4 @@
-"""A2/A4/A5: chat with a Strands customer service agent backed by AgentCore Memory.
+"""Chat with a Strands customer service agent backed by AgentCore Memory.
 
     python a2_chat.py --actor alice --session demo-session-001 "我是客户 C-1001，以后请用中文、要点式简短回复"
     python a2_chat.py --actor alice --session demo-session-001            # interactive (empty line to quit)
